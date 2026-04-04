@@ -1,6 +1,46 @@
 get_board_name() {
   board_id="$1"
-  echo "Board-$board_id"
+
+  url="$(get_board_page_url "$board_id" 1)"
+  html="$(fetch "$url")"
+
+  name="$(echo "$html" \
+    | tr '\n' ' ' \
+    | sed -nE 's/.*<div class="titleBox">[[:space:]]*<[^>]+>[[:space:]]*([^<]+).*/\1/p' \
+    | head -1 \
+    | sed -E 's/&amp;/\&/g' \
+    | sed -E 's/^[[:space:]]+|[[:space:]]+$//')"
+
+  [ -z "$name" ] && name="Board-$board_id"
+
+  name="$(echo "$name" \
+    | tr '/' '-' \
+    | tr -d '\r' \
+    | sed -E 's/[<>:"\\|?*]/_/g')"
+
+  echo "$name"
+}
+
+get_thread_title() {
+  html="$1"
+  thread_id="$2"
+
+  title="$(echo "$html" \
+    | tr '\n' ' ' \
+    | grep -oE '<div class="titleBox">[[:space:]]*<[^>]+>[[:space:]]*[^<]+' \
+    | head -1 \
+    | sed -E 's#.*<div class="titleBox">[[:space:]]*<[^>]+>[[:space:]]*##' \
+    | sed -E 's/&amp;/\&/g' \
+    | sed -E 's/^[[:space:]]+|[[:space:]]+$//')"
+
+  [ -z "$title" ] && title="Thread-$thread_id"
+
+  title="$(echo "$title" \
+    | tr '/' '-' \
+    | tr -d '\r' \
+    | sed -E 's/[<>:"\\|?*]/_/g')"
+
+  echo "$title"
 }
 
 get_board_page_url() {
@@ -15,13 +55,21 @@ get_board_page_url() {
 }
 
 parse_threads() {
-  grep -Eo '/topic/[0-9]+' \
-  | cut -d/ -f3 \
-  | grep -E '^[0-9]+$' \
-  | sort -u \
-  | while read -r id; do
-      echo "$id|Thread-$id"
-    done
+  tr '\n' ' ' \
+  | grep -oE '<a href="/topic/[0-9]+/last/[^"]*"[^>]*>[[:space:]]*[^<]+' \
+  | while read -r match; do
+
+      thread_id="$(echo "$match" \
+        | grep -oE '/topic/[0-9]+' \
+        | grep -oE '[0-9]+')"
+
+      last_tag="$(echo "$match" \
+        | sed -E 's#.*>##' \
+        | sed -E 's/^[[:space:]]+|[[:space:]]+$//')"
+
+      echo "$thread_id|$last_tag"
+
+  done
 }
 
 get_thread_page_url() {
@@ -36,9 +84,38 @@ get_thread_page_url() {
 }
 
 parse_total_pages() {
-  grep -Eo 'Page [0-9]+ of [0-9]+' | grep -Eo '[0-9]+$'
+  grep -Eo '/topic/[0-9]+/[0-9]+/' \
+  | sed -E 's#.*/([0-9]+)/$#\1#' \
+  | sort -n \
+  | tail -1 \
+  | awk '{print $1 + 1}' \
+  || true
 }
 
 parse_attachments() {
-  grep -Eo 'https://staredit.net/\?downloadAttachment=[0-9]+&key=[0-9]+'
+  awk '
+    # Detect post start
+    match($0, /id="post_id_([0-9]+)"/, m) {
+      post_id = m[1]
+    }
+
+    # Detect attachment
+    match($0, /href="(https:\/\/staredit\.net\/\?downloadAttachment=[0-9]+&key=[0-9]+)"/, u) {
+      url = u[1]
+
+      # Extract filename
+      if (match($0, />([^<]+)<\/a>/, f)) {
+        filename = f[1]
+
+        # sanitize filename
+        gsub(/^[ \t]+|[ \t]+$/, "", filename)
+        gsub(/\//, "-", filename)
+        gsub(/[<>:"\\|?*]/, "_", filename)
+
+        if (post_id != "") {
+          print url "|" post_id "-" filename
+        }
+      }
+    }
+  '
 }

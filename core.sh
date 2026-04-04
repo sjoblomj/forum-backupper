@@ -7,6 +7,10 @@ ensure_dir() {
   mkdir -p "$1"
 }
 
+board_meta_file() {
+  echo "$1/.board_meta"
+}
+
 thread_meta_file() {
   echo "$1/.thread_meta"
 }
@@ -39,8 +43,24 @@ sync_board() {
   board_id="$1"
 
   board_name="$(get_board_name "$board_id")"
-  board_dir="$OUTPUT_DIR/${board_id} - ${board_name}"
-  ensure_dir "$board_dir"
+  desired_dir="$OUTPUT_DIR/${board_id} - ${board_name}"
+
+  existing_dir="$(find_board_dir "$board_id")"
+
+  if [ -n "$existing_dir" ]; then
+    board_dir="$existing_dir"
+
+    if [ "$existing_dir" != "$desired_dir" ]; then
+      echo "Renaming board dir:"
+      echo "  $existing_dir"
+      echo "-> $desired_dir"
+      mv "$existing_dir" "$desired_dir"
+      board_dir="$desired_dir"
+    fi
+  else
+    board_dir="$desired_dir"
+    ensure_dir "$board_dir"
+  fi
 
   page=1
 
@@ -50,48 +70,95 @@ sync_board() {
 
     html="$(fetch "$url")"
 
-    threads="$(echo "$html" | parse_threads)"
+    threads="$(echo "$html" | parse_threads || true)"
 
-    [ -z "$threads" ] && break
+    echo "Page $page threads count: $(echo "$threads" | wc -l)"
 
-    echo "$threads" | while IFS='|' read -r tid title; do
-      sync_thread "$board_dir" "$tid"
+    if [ -z "$threads" ]; then
+      echo "No threads found on page $page — stopping"
+      break
+    fi
+
+    echo "$threads" | while IFS='|' read -r tid activity; do
+      sync_thread "$board_dir" "$tid" "$activity"
     done
 
     page=$((page + 1))
   done
 }
 
+find_thread_dir() {
+  board_dir="$1"
+  thread_id="$2"
+
+  find "$board_dir" -maxdepth 1 -type d -name "$thread_id*" | head -1
+}
+
+find_board_dir() {
+  find "$OUTPUT_DIR" -maxdepth 1 -type d -name "$1*" | head -1
+}
+
 sync_thread() {
   board_dir="$1"
   thread_id="$2"
 
-  thread_dir="$board_dir/$thread_id"
-  ensure_dir "$thread_dir"
+  # Fetch page 1 (needed for title + pagination)
+  url="$(get_thread_page_url "$thread_id" 1)"
+  html_page1="$(fetch "$url")"
 
+  # Extract title
+  thread_title="$(get_thread_title "$html_page1" "$thread_id")"
+  desired_dir="$board_dir/$thread_id - $thread_title"
+
+  # Find existing directory (by ID only)
+  existing_dir="$(find "$board_dir" -maxdepth 1 -type d -name "$thread_id*" | head -1)"
+
+  if [ -n "$existing_dir" ]; then
+    thread_dir="$existing_dir"
+
+    # Rename if title changed
+    if [ "$existing_dir" != "$desired_dir" ]; then
+      echo "  Renaming thread dir:"
+      echo "    $existing_dir"
+      echo " -> $desired_dir"
+      mv "$existing_dir" "$desired_dir"
+      thread_dir="$desired_dir"
+    fi
+  else
+    thread_dir="$desired_dir"
+    ensure_dir "$thread_dir"
+  fi
+
+  # Metadata
   meta="$(thread_meta_file "$thread_dir")"
   last_page="$(get_meta last_page "$meta")"
   [ -z "$last_page" ] && last_page=1
 
-  # Always re-fetch last page
-  start_page="$last_page"
-
-  url="$(get_thread_page_url "$thread_id" "$start_page")"
-  html="$(fetch "$url")"
-
-  total_pages="$(echo "$html" | parse_total_pages)"
+  # Detect total pages
+  total_pages="$(echo "$html_page1" | parse_total_pages)"
   [ -z "$total_pages" ] && total_pages=1
 
-  # If new pages exist, extend range
-  end_page="$total_pages"
+  # Determine start page
+  if [ "$last_page" -gt "$total_pages" ]; then
+    start_page="$total_pages"
+  else
+    start_page="$last_page"
+  fi
 
+  # Fetch pages
   page="$start_page"
+  while [ "$page" -le "$total_pages" ]; do
 
-  while [ "$page" -le "$end_page" ]; do
-    fetch_thread_page "$thread_dir" "$thread_id" "$page"
+    if [ "$page" -eq 1 ]; then
+      fetch_thread_page "$thread_dir" "$thread_id" "$page" "$html_page1"
+    else
+      fetch_thread_page "$thread_dir" "$thread_id" "$page"
+    fi
+
     page=$((page + 1))
   done
 
+  # Save metadata
   set_meta last_page "$total_pages" "$meta"
 }
 
@@ -99,6 +166,7 @@ fetch_thread_page() {
   thread_dir="$1"
   thread_id="$2"
   page="$3"
+  html_override="${4:-}"
 
   page_dir="$thread_dir/$page"
   ensure_dir "$page_dir"
@@ -106,18 +174,43 @@ fetch_thread_page() {
   url="$(get_thread_page_url "$thread_id" "$page")"
   echo "  Thread $thread_id page $page"
 
-  html="$(fetch "$url")"
+  if [ -n "$html_override" ]; then
+    html="$html_override"
+  else
+    html="$(fetch "$url")"
+  fi
+
   echo "$html" > "$page_dir/page.html"
 
-  echo "$html" | parse_attachments | while read -r att; do
-    [ -z "$att" ] && continue
+  echo "$html" | parse_attachments | while IFS='|' read -r url filename; do
+    [ -z "$url" ] && continue
 
-    file="$(basename "$att")"
-    out="$page_dir/$file"
+    out="$page_dir/$filename"
 
     [ -f "$out" ] && continue
 
-    echo "    Downloading attachment $file"
-    curl -sL "$att" -o "$out"
+    echo "    Downloading attachment $filename"
+    curl -sL "$url" -o "$out"
   done
+}
+
+board_index_file() {
+  echo "$1/.thread_index"
+}
+
+get_thread_tag() {
+  thread_id="$1"
+  file="$2"
+
+  grep "^$thread_id=" "$file" 2>/dev/null | cut -d= -f2
+}
+
+set_thread_tag() {
+  thread_id="$1"
+  tag="$2"
+  file="$3"
+
+  grep -v "^$thread_id=" "$file" 2>/dev/null > "$file.tmp" || true
+  echo "$thread_id=$tag" >> "$file.tmp"
+  mv "$file.tmp" "$file"
 }
