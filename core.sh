@@ -7,12 +7,8 @@ ensure_dir() {
   mkdir -p "$1"
 }
 
-board_meta_file() {
-  echo "$1/.board_meta"
-}
-
-thread_meta_file() {
-  echo "$1/.thread_meta"
+metadata_file() {
+  echo "$1/.metadata"
 }
 
 get_meta() {
@@ -130,7 +126,7 @@ sync_thread() {
   fi
 
   # Metadata
-  meta="$(thread_meta_file "$thread_dir")"
+  meta="$(metadata_file "$thread_dir")"
   last_page="$(get_meta last_page "$meta")"
   [ -z "$last_page" ] && last_page=1
 
@@ -192,10 +188,6 @@ fetch_thread_page() {
     echo "    Downloading attachment $filename"
     curl -sL "$url" -o "$out"
   done
-}
-
-board_index_file() {
-  echo "$1/.thread_index"
 }
 
 get_thread_tag() {
