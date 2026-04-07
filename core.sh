@@ -58,6 +58,7 @@ sync_board() {
     ensure_dir "$board_dir"
   fi
 
+  board_meta="$(metadata_file "$board_dir")"
   page=1
 
   while :; do
@@ -76,7 +77,14 @@ sync_board() {
     fi
 
     echo "$threads" | while IFS='|' read -r tid activity; do
-      sync_thread "$board_dir" "$tid" "$activity"
+      stored_tag="$(get_meta "$tid" "$board_meta")"
+      if [ "$stored_tag" = "$activity" ]; then
+        echo "  Thread $tid unchanged (tag: $activity) — skipping"
+        continue
+      fi
+
+      sync_thread "$board_dir" "$tid"
+      set_meta "$tid" "$activity" "$board_meta"
     done
 
     page=$((page + 1))
@@ -190,19 +198,3 @@ fetch_thread_page() {
   done
 }
 
-get_thread_tag() {
-  thread_id="$1"
-  file="$2"
-
-  grep "^$thread_id=" "$file" 2>/dev/null | cut -d= -f2
-}
-
-set_thread_tag() {
-  thread_id="$1"
-  tag="$2"
-  file="$3"
-
-  grep -v "^$thread_id=" "$file" 2>/dev/null > "$file.tmp" || true
-  echo "$thread_id=$tag" >> "$file.tmp"
-  mv "$file.tmp" "$file"
-}
