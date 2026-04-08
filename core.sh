@@ -95,11 +95,11 @@ find_thread_dir() {
   board_dir="$1"
   thread_id="$2"
 
-  find "$board_dir" -maxdepth 1 -type d -name "$thread_id*" | head -1
+  find "$board_dir" -maxdepth 1 -type d -name "$thread_id - *" | head -1
 }
 
 find_board_dir() {
-  find "$OUTPUT_DIR" -maxdepth 1 -type d -name "$1*" | head -1
+  find "$OUTPUT_DIR" -maxdepth 1 -type d -name "$1 - *" | head -1
 }
 
 sync_thread() {
@@ -115,7 +115,7 @@ sync_thread() {
   desired_dir="$board_dir/$thread_id - $thread_title"
 
   # Find existing directory (by ID only)
-  existing_dir="$(find "$board_dir" -maxdepth 1 -type d -name "$thread_id*" | head -1)"
+  existing_dir="$(find "$board_dir" -maxdepth 1 -type d -name "$thread_id - *" | head -1)"
 
   if [ -n "$existing_dir" ]; then
     thread_dir="$existing_dir"
