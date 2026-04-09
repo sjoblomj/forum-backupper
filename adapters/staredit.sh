@@ -8,15 +8,9 @@ get_board_name() {
     | tr '\n' ' ' \
     | sed -nE 's/.*<div class="titleBox">[[:space:]]*<[^>]+>[[:space:]]*([^<]+).*/\1/p' \
     | head -1 \
-    | sed -E 's/&amp;/\&/g' \
     | sed -E 's/^[[:space:]]+|[[:space:]]+$//')"
 
   [ -z "$name" ] && name="Board-$board_id"
-
-  name="$(echo "$name" \
-    | tr '/' '-' \
-    | tr -d '\r' \
-    | sed -E 's/[<>:"\\|?*]/_/g')"
 
   echo "$name"
 }
@@ -30,15 +24,9 @@ get_thread_title() {
     | grep -oE '<div class="titleBox">[[:space:]]*<[^>]+>[[:space:]]*[^<]+' \
     | head -1 \
     | sed -E 's#.*<div class="titleBox">[[:space:]]*<[^>]+>[[:space:]]*##' \
-    | sed -E 's/&amp;/\&/g' \
     | sed -E 's/^[[:space:]]+|[[:space:]]+$//')"
 
   [ -z "$title" ] && title="Thread-$thread_id"
-
-  title="$(echo "$title" \
-    | tr '/' '-' \
-    | tr -d '\r' \
-    | sed -E 's/[<>:"\\|?*]/_/g')"
 
   echo "$title"
 }

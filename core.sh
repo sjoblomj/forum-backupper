@@ -7,6 +7,21 @@ ensure_dir() {
   mkdir -p "$1"
 }
 
+decode_html() {
+  sed -E \
+    -e 's/&#039;/'"'"'/g' \
+    -e 's/&quot;/"/g' \
+    -e 's/&gt;/>/g' \
+    -e 's/&lt;/</g' \
+    -e 's/&amp;/\&/g'
+}
+
+sanitize_filename() {
+  tr '/' '-' \
+  | tr -d '\r' \
+  | sed -E 's/[<>:"\\|?*]/_/g'
+}
+
 metadata_file() {
   echo "$1/.metadata"
 }
@@ -38,7 +53,7 @@ run_backup() {
 sync_board() {
   board_id="$1"
 
-  board_name="$(get_board_name "$board_id")"
+  board_name="$(get_board_name "$board_id" | decode_html | sanitize_filename)"
   desired_dir="$OUTPUT_DIR/${board_id} - ${board_name}"
 
   existing_dir="$(find_board_dir "$board_id")"
@@ -77,6 +92,19 @@ sync_board() {
     fi
 
     echo "$threads" | while IFS='|' read -r tid activity; do
+      # Rename existing dir if name needs updating (e.g. HTML entity decoding)
+      existing_dir="$(find_thread_dir "$board_dir" "$tid")"
+      if [ -n "$existing_dir" ]; then
+        old_name="$(basename "$existing_dir")"
+        new_name="$(echo "$old_name" | decode_html | sanitize_filename)"
+        if [ "$old_name" != "$new_name" ]; then
+          echo "  Renaming thread dir:"
+          echo "    $existing_dir"
+          echo " -> $board_dir/$new_name"
+          mv "$existing_dir" "$board_dir/$new_name"
+        fi
+      fi
+
       stored_tag="$(get_meta "$tid" "$board_meta")"
       if [ "$stored_tag" = "$activity" ]; then
         echo "  Thread $tid unchanged (tag: $activity) — skipping"
@@ -111,11 +139,11 @@ sync_thread() {
   html_page1="$(fetch "$url")"
 
   # Extract title
-  thread_title="$(get_thread_title "$html_page1" "$thread_id")"
+  thread_title="$(get_thread_title "$html_page1" "$thread_id" | decode_html | sanitize_filename)"
   desired_dir="$board_dir/$thread_id - $thread_title"
 
   # Find existing directory (by ID only)
-  existing_dir="$(find "$board_dir" -maxdepth 1 -type d -name "$thread_id - *" | head -1)"
+  existing_dir="$(find_thread_dir "$board_dir" "$thread_id")"
 
   if [ -n "$existing_dir" ]; then
     thread_dir="$existing_dir"
@@ -197,4 +225,3 @@ fetch_thread_page() {
     curl -sL "$url" -o "$out"
   done
 }
-
