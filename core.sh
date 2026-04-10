@@ -91,6 +91,9 @@ sync_board() {
       break
     fi
 
+    page_has_changes="$board_dir/.page_changes"
+    rm -f "$page_has_changes"
+
     echo "$threads" | while IFS='|' read -r tid activity; do
       # Rename existing dir if name needs updating (e.g. HTML entity decoding)
       existing_dir="$(find_thread_dir "$board_dir" "$tid")"
@@ -111,9 +114,16 @@ sync_board() {
         continue
       fi
 
+      touch "$page_has_changes"
       sync_thread "$board_dir" "$tid"
       set_meta "$tid" "$activity" "$board_meta"
     done
+
+    if [ ! -f "$page_has_changes" ]; then
+      echo "No changes on page $page — stopping"
+      break
+    fi
+    rm -f "$page_has_changes"
 
     page=$((page + 1))
   done
