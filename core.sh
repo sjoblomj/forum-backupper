@@ -133,11 +133,11 @@ find_thread_dir() {
   board_dir="$1"
   thread_id="$2"
 
-  find "$board_dir" -maxdepth 1 -type d -name "$thread_id - *" | head -1
+  find "$board_dir" -mindepth 1 -maxdepth 1 -type d -name "$thread_id - *" | head -1
 }
 
 find_board_dir() {
-  find "$OUTPUT_DIR" -maxdepth 1 -type d -name "$1 - *" | head -1
+  find "$OUTPUT_DIR" -mindepth 1 -maxdepth 1 -type d -name "$1 - *" | head -1
 }
 
 sync_thread() {
