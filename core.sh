@@ -92,7 +92,8 @@ sync_board() {
     fi
 
     page_has_changes="$board_dir/.page_changes"
-    rm -f "$page_has_changes"
+    skipped_threads="$board_dir/.skipped_threads"
+    rm -f "$page_has_changes" "$skipped_threads"
 
     echo "$threads" | while IFS='|' read -r tid activity; do
       # Rename existing dir if name needs updating (e.g. HTML entity decoding)
@@ -110,7 +111,7 @@ sync_board() {
 
       stored_tag="$(get_meta "$tid" "$board_meta")"
       if [ "$stored_tag" = "$activity" ]; then
-        echo "  Thread $tid unchanged (tag: $activity) — skipping"
+        echo "$tid" >> "$skipped_threads"
         continue
       fi
 
@@ -118,6 +119,11 @@ sync_board() {
       sync_thread "$board_dir" "$tid"
       set_meta "$tid" "$activity" "$board_meta"
     done
+
+    if [ -f "$skipped_threads" ]; then
+      echo "  Skipping unchanged threads: $(paste -sd',' "$skipped_threads" | sed 's/,/, /g')"
+      rm -f "$skipped_threads"
+    fi
 
     if [ ! -f "$page_has_changes" ]; then
       echo "No changes on page $page — stopping"
@@ -150,6 +156,7 @@ sync_thread() {
 
   # Extract title
   thread_title="$(get_thread_title "$html_page1" "$thread_id" | decode_html | sanitize_filename)"
+  echo "  Syncing thread $thread_id - $thread_title"
   desired_dir="$board_dir/$thread_id - $thread_title"
 
   # Find existing directory (by ID only)
