@@ -12,7 +12,7 @@ get_board_name() {
 
   [ -z "$name" ] && name="Board-$board_id"
 
-  echo "$name"
+  echo "$name" | decode_html
 }
 
 get_thread_title() {
@@ -28,7 +28,7 @@ get_thread_title() {
 
   [ -z "$title" ] && title="Thread-$thread_id"
 
-  echo "$title"
+  echo "$title" | decode_html
 }
 
 get_board_page_url() {

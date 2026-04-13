@@ -9,11 +9,17 @@ ensure_dir() {
 
 decode_html() {
   sed -E \
-    -e 's/&#039;/'"'"'/g' \
+    -e 's/&#0*39;/'"'"'/g' \
     -e 's/&quot;/"/g' \
+    -e 's/&#0*34;/"/g' \
     -e 's/&gt;/>/g' \
+    -e 's/&#0*62;/>/g' \
     -e 's/&lt;/</g' \
-    -e 's/&amp;/\&/g'
+    -e 's/&#0*60;/</g' \
+    -e 's/&#0*92;/\\/g' \
+    -e 's/&#0*37;/%/g' \
+    -e 's/&amp;/\&/g' \
+    -e 's/&#0*38;/\&/g'
 }
 
 sanitize_filename() {
@@ -53,7 +59,7 @@ run_backup() {
 sync_board() {
   board_id="$1"
 
-  board_name="$(get_board_name "$board_id" | decode_html | sanitize_filename)"
+  board_name="$(get_board_name "$board_id" | sanitize_filename)"
   desired_dir="$OUTPUT_DIR/${board_id} - ${board_name}"
 
   existing_dir="$(find_board_dir "$board_id")"
@@ -155,7 +161,7 @@ sync_thread() {
   html_page1="$(fetch "$url")"
 
   # Extract title
-  thread_title="$(get_thread_title "$html_page1" "$thread_id" | decode_html | sanitize_filename)"
+  thread_title="$(get_thread_title "$html_page1" "$thread_id" | sanitize_filename)"
   echo "  Syncing thread $thread_id - $thread_title"
   desired_dir="$board_dir/$thread_id - $thread_title"
 
