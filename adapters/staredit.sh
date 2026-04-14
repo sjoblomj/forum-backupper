@@ -81,7 +81,7 @@ parse_total_pages() {
 }
 
 parse_attachments() {
-  awk '
+  LC_ALL=C awk '
     # Detect post start
     match($0, /id="post_id_([0-9]+)"/, m) {
       post_id = m[1]
