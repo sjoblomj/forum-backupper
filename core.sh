@@ -80,6 +80,8 @@ sync_board() {
   fi
 
   board_meta="$(metadata_file "$board_dir")"
+  last_board_page="$(get_meta last_board_page "$board_meta")"
+  [ -z "$last_board_page" ] && last_board_page=0
   page=1
 
   while :; do
@@ -131,7 +133,7 @@ sync_board() {
       rm -f "$skipped_threads"
     fi
 
-    if [ ! -f "$page_has_changes" ]; then
+    if [ ! -f "$page_has_changes" ] && [ "$page" -ge "$last_board_page" ]; then
       echo "No changes on page $page — stopping"
       break
     fi
@@ -139,6 +141,8 @@ sync_board() {
 
     page=$((page + 1))
   done
+
+  set_meta last_board_page "$((page - 1))" "$board_meta"
 }
 
 find_thread_dir() {
