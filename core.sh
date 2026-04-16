@@ -1,3 +1,10 @@
+CLR_WHITE='\033[1;37m'
+CLR_GREY='\033[0;90m'
+CLR_RED='\033[0;31m'
+CLR_YELLOW='\033[0;33m'
+CLR_RESET='\033[0m'
+
+
 fetch() {
   url="$1"
   curl -sL "$url"
@@ -69,8 +76,8 @@ sync_board() {
 
     if [ "$existing_dir" != "$desired_dir" ]; then
       echo "Renaming board dir:"
-      echo "  $existing_dir"
-      echo "-> $desired_dir"
+      echo "  ${CLR_WHITE}$existing_dir${CLR_RESET}"
+      echo "-> ${CLR_WHITE}$desired_dir${CLR_RESET}"
       mv "$existing_dir" "$desired_dir"
       board_dir="$desired_dir"
     fi
@@ -86,16 +93,16 @@ sync_board() {
 
   while :; do
     url="$(get_board_page_url "$board_id" "$page")"
-    echo "Board $board_id page $page"
+    printf "Board ${CLR_RED}%s${CLR_RESET} page ${CLR_YELLOW}%s${CLR_RESET}" "$board_id" "$page"
 
     html="$(fetch "$url")"
 
     threads="$(echo "$html" | parse_threads || true)"
 
-    echo "Page $page threads count: $(echo "$threads" | wc -l)"
+    echo " - threads count: $(echo "$threads" | wc -l)"
 
     if [ -z "$threads" ]; then
-      echo "No threads found on page $page — stopping"
+      printf "\n${CLR_RED}No threads found on page ${CLR_RESET}${CLR_YELLOW}%s${CLR_RESET}${CLR_RED} — stopping${CLR_RESET}\n" "$page"
       break
     fi
 
@@ -111,8 +118,8 @@ sync_board() {
         new_name="$(echo "$old_name" | decode_html | sanitize_filename)"
         if [ "$old_name" != "$new_name" ]; then
           echo "  Renaming thread dir:"
-          echo "    $existing_dir"
-          echo " -> $board_dir/$new_name"
+          echo "    ${CLR_WHITE}$existing_dir${CLR_RESET}"
+          echo " -> ${CLR_WHITE}$board_dir/$new_name${CLR_RESET}"
           mv "$existing_dir" "$board_dir/$new_name"
         fi
       fi
@@ -129,12 +136,12 @@ sync_board() {
     done
 
     if [ -f "$skipped_threads" ]; then
-      echo "  Skipping unchanged threads: $(paste -sd',' "$skipped_threads" | sed 's/,/, /g')"
+      printf "${CLR_GREY}  Skipping unchanged threads: %s${CLR_RESET}\n" "$(paste -sd',' "$skipped_threads" | sed 's/,/, /g')"
       rm -f "$skipped_threads"
     fi
 
     if [ ! -f "$page_has_changes" ] && [ "$page" -ge "$last_board_page" ]; then
-      echo "No changes on page $page — stopping"
+      printf "No changes on page ${CLR_YELLOW}%s${CLR_RESET} — stopping\n" "$page"
       break
     fi
     rm -f "$page_has_changes"
@@ -166,7 +173,7 @@ sync_thread() {
 
   # Extract title
   thread_title="$(get_thread_title "$html_page1" "$thread_id" | sanitize_filename)"
-  echo "  Syncing thread $thread_id - $thread_title"
+  printf "  Syncing thread ${CLR_RED}%s${CLR_RESET} - ${CLR_WHITE}%s${CLR_RESET}\n" "$thread_id" "$thread_title"
   desired_dir="$board_dir/$thread_id - $thread_title"
 
   # Find existing directory (by ID only)
@@ -178,8 +185,8 @@ sync_thread() {
     # Rename if title changed
     if [ "$existing_dir" != "$desired_dir" ]; then
       echo "  Renaming thread dir:"
-      echo "    $existing_dir"
-      echo " -> $desired_dir"
+      echo "    ${CLR_WHITE}$existing_dir${CLR_RESET}"
+      echo " -> ${CLR_WHITE}$desired_dir${CLR_RESET}"
       mv "$existing_dir" "$desired_dir"
       thread_dir="$desired_dir"
     fi
@@ -231,7 +238,7 @@ fetch_thread_page() {
   ensure_dir "$page_dir"
 
   url="$(get_thread_page_url "$thread_id" "$page")"
-  echo "  Thread $thread_id page $page"
+  printf "    Thread ${CLR_RED}%s${CLR_RESET} page ${CLR_YELLOW}%s${CLR_RESET}\n" "$thread_id" "$page"
 
   if [ -n "$html_override" ]; then
     html="$html_override"
@@ -248,7 +255,7 @@ fetch_thread_page() {
 
     [ -f "$out" ] && continue
 
-    echo "    Downloading attachment $filename"
+    printf "      Downloading attachment ${CLR_WHITE}%s${CLR_RESET}\n" "$filename"
     curl -sL "$url" -o "$out"
   done
 }
