@@ -4,6 +4,28 @@ CLR_RED='\033[0;31m'
 CLR_YELLOW='\033[0;33m'
 CLR_RESET='\033[0m'
 
+# Prefix inherited by children at each nesting level.
+# Set automatically by tree_line when printing a connector.
+_lvl2_pre=""
+_lvl3_pre=""
+
+# Print a tree-formatted line.
+#   $1 = nesting level (1, 2 or 3)
+#   $2 = is_last (1 if last child, 0 otherwise)
+#   remaining args = message (interpreted by printf %b)
+tree_line() {
+  _tl_level="$1"; _tl_last="$2"; shift 2
+  if [ "$_tl_last" -eq 1 ]; then
+    _tl_conn='└── '; _tl_cont='    '
+  else
+    _tl_conn='├── '; _tl_cont='│   '
+  fi
+  case "$_tl_level" in
+    1) printf "${_tl_conn}%b\n" "$*";                      _lvl2_pre="$_tl_cont" ;;
+    2) printf "${_lvl2_pre}${_tl_conn}%b\n" "$*";          _lvl3_pre="${_lvl2_pre}${_tl_cont}" ;;
+    3) printf "${_lvl3_pre}${_tl_conn}%b\n" "$*" ;;
+  esac
+}
 
 fetch() {
   url="$1"
@@ -75,9 +97,9 @@ sync_board() {
     board_dir="$existing_dir"
 
     if [ "$existing_dir" != "$desired_dir" ]; then
-      echo "Renaming board dir:"
-      echo "  ${CLR_WHITE}$existing_dir${CLR_RESET}"
-      echo "-> ${CLR_WHITE}$desired_dir${CLR_RESET}"
+      printf "Renaming board dir:\n"
+      printf "  ${CLR_WHITE}%s${CLR_RESET}\n" "$existing_dir"
+      printf "-> ${CLR_WHITE}%s${CLR_RESET}\n" "$desired_dir"
       mv "$existing_dir" "$desired_dir"
       board_dir="$desired_dir"
     fi
@@ -102,49 +124,68 @@ sync_board() {
     echo " - threads count: $(echo "$threads" | wc -l)"
 
     if [ -z "$threads" ]; then
-      printf "\n${CLR_RED}No threads found on page ${CLR_RESET}${CLR_YELLOW}%s${CLR_RESET}${CLR_RED} — stopping${CLR_RESET}\n" "$page"
+      tree_line 1 1 "No threads found on page ${CLR_YELLOW}${page}${CLR_RESET} — stopping"
       break
     fi
 
-    page_has_changes="$board_dir/.page_changes"
-    skipped_threads="$board_dir/.skipped_threads"
-    rm -f "$page_has_changes" "$skipped_threads"
+    # Count how many threads need syncing vs are unchanged
+    sync_count=0
+    skip_ids=""
+    while IFS='|' read -r tid activity; do
+      stored_tag="$(get_meta "$tid" "$board_meta")"
+      if [ "$stored_tag" = "$activity" ]; then
+        skip_ids="${skip_ids:+$skip_ids, }$tid"
+      else
+        sync_count=$((sync_count + 1))
+      fi
+    done <<EOF
+$threads
+EOF
 
-    echo "$threads" | while IFS='|' read -r tid activity; do
+    has_skip=false; [ -n "$skip_ids" ] && has_skip=true
+    will_stop=false
+    [ "$sync_count" -eq 0 ] && [ "$page" -ge "$last_board_page" ] && will_stop=true
+
+    total_children=$sync_count
+    $has_skip && total_children=$((total_children + 1))
+    $will_stop && total_children=$((total_children + 1))
+    child_idx=0
+
+    # Process threads
+    while IFS='|' read -r tid activity; do
       # Rename existing dir if name needs updating (e.g. HTML entity decoding)
       existing_dir="$(find_thread_dir "$board_dir" "$tid")"
       if [ -n "$existing_dir" ]; then
         old_name="$(basename "$existing_dir")"
         new_name="$(echo "$old_name" | decode_html | sanitize_filename)"
         if [ "$old_name" != "$new_name" ]; then
-          echo "  Renaming thread dir:"
-          echo "    ${CLR_WHITE}$existing_dir${CLR_RESET}"
-          echo " -> ${CLR_WHITE}$board_dir/$new_name${CLR_RESET}"
           mv "$existing_dir" "$board_dir/$new_name"
         fi
       fi
 
       stored_tag="$(get_meta "$tid" "$board_meta")"
       if [ "$stored_tag" = "$activity" ]; then
-        echo "$tid" >> "$skipped_threads"
         continue
       fi
 
-      touch "$page_has_changes"
-      sync_thread "$board_dir" "$tid"
+      child_idx=$((child_idx + 1))
+      is_last=0; [ "$child_idx" -eq "$total_children" ] && is_last=1
+      sync_thread "$board_dir" "$tid" "$is_last"
       set_meta "$tid" "$activity" "$board_meta"
-    done
+    done <<EOF
+$threads
+EOF
 
-    if [ -f "$skipped_threads" ]; then
-      printf "${CLR_GREY}  Skipping unchanged threads: %s${CLR_RESET}\n" "$(paste -sd',' "$skipped_threads" | sed 's/,/, /g')"
-      rm -f "$skipped_threads"
+    if $has_skip; then
+      child_idx=$((child_idx + 1))
+      is_last=0; [ "$child_idx" -eq "$total_children" ] && is_last=1
+      tree_line 1 "$is_last" "${CLR_GREY}Skipping unchanged threads: ${skip_ids}${CLR_RESET}"
     fi
 
-    if [ ! -f "$page_has_changes" ] && [ "$page" -ge "$last_board_page" ]; then
-      printf "No changes on page ${CLR_YELLOW}%s${CLR_RESET} — stopping\n" "$page"
+    if $will_stop; then
+      tree_line 1 1 "No changes on page ${CLR_YELLOW}${page}${CLR_RESET} — stopping"
       break
     fi
-    rm -f "$page_has_changes"
 
     page=$((page + 1))
   done
@@ -166,6 +207,7 @@ find_board_dir() {
 sync_thread() {
   board_dir="$1"
   thread_id="$2"
+  is_last="$3"
 
   # Fetch page 1 (needed for title + pagination)
   url="$(get_thread_page_url "$thread_id" 1)"
@@ -173,7 +215,7 @@ sync_thread() {
 
   # Extract title
   thread_title="$(get_thread_title "$html_page1" "$thread_id" | sanitize_filename)"
-  printf "  Syncing thread ${CLR_RED}%s${CLR_RESET} - ${CLR_WHITE}%s${CLR_RESET}\n" "$thread_id" "$thread_title"
+  tree_line 1 "$is_last" "Syncing thread ${CLR_RED}${thread_id}${CLR_RESET} - ${CLR_WHITE}${thread_title}${CLR_RESET}"
   desired_dir="$board_dir/$thread_id - $thread_title"
 
   # Find existing directory (by ID only)
@@ -184,9 +226,6 @@ sync_thread() {
 
     # Rename if title changed
     if [ "$existing_dir" != "$desired_dir" ]; then
-      echo "  Renaming thread dir:"
-      echo "    ${CLR_WHITE}$existing_dir${CLR_RESET}"
-      echo " -> ${CLR_WHITE}$desired_dir${CLR_RESET}"
       mv "$existing_dir" "$desired_dir"
       thread_dir="$desired_dir"
     fi
@@ -214,11 +253,12 @@ sync_thread() {
   # Fetch pages
   page="$start_page"
   while [ "$page" -le "$total_pages" ]; do
+    is_last_page=0; [ "$page" -eq "$total_pages" ] && is_last_page=1
 
     if [ "$page" -eq 1 ]; then
-      fetch_thread_page "$thread_dir" "$thread_id" "$page" "$html_page1"
+      fetch_thread_page "$thread_dir" "$thread_id" "$page" "$is_last_page" "$html_page1"
     else
-      fetch_thread_page "$thread_dir" "$thread_id" "$page"
+      fetch_thread_page "$thread_dir" "$thread_id" "$page" "$is_last_page"
     fi
 
     page=$((page + 1))
@@ -232,13 +272,14 @@ fetch_thread_page() {
   thread_dir="$1"
   thread_id="$2"
   page="$3"
-  html_override="${4:-}"
+  is_last="$4"
+  html_override="${5:-}"
 
   page_dir="$thread_dir/$page"
   ensure_dir "$page_dir"
 
   url="$(get_thread_page_url "$thread_id" "$page")"
-  printf "    Thread ${CLR_RED}%s${CLR_RESET} page ${CLR_YELLOW}%s${CLR_RESET}\n" "$thread_id" "$page"
+  tree_line 2 "$is_last" "Thread ${CLR_RED}${thread_id}${CLR_RESET} page ${CLR_YELLOW}${page}${CLR_RESET}"
 
   if [ -n "$html_override" ]; then
     html="$html_override"
@@ -248,14 +289,41 @@ fetch_thread_page() {
 
   echo "$html" > "$page_dir/page.html"
 
-  echo "$html" | parse_attachments | while IFS='|' read -r url filename; do
-    [ -z "$url" ] && continue
+  attachments="$(echo "$html" | parse_attachments)"
+  new_att_count="$(count_new_attachments "$page_dir" "$attachments")"
+  download_new_attachments "$page_dir" "$attachments" "$new_att_count"
+}
 
-    out="$page_dir/$filename"
 
-    [ -f "$out" ] && continue
+count_new_attachments() {
+  page_dir="$1"
+  attachments="$2"
 
-    printf "      Downloading attachment ${CLR_WHITE}%s${CLR_RESET}\n" "$filename"
-    curl -sL "$url" -o "$out"
-  done
+  count=0
+  while IFS='|' read -r att_url filename; do
+    [ -z "$att_url" ] && continue
+    [ -f "$page_dir/$filename" ] && continue
+    count=$((count + 1))
+  done <<EOF
+$attachments
+EOF
+  echo "$count"
+}
+
+download_new_attachments() {
+  page_dir="$1"
+  attachments="$2"
+  new_att_count="$3"
+
+  att_idx=0
+  while IFS='|' read -r att_url filename; do
+    [ -z "$att_url" ] && continue
+    [ -f "$page_dir/$filename" ] && continue
+    att_idx=$((att_idx + 1))
+    is_last_att=0; [ "$att_idx" -eq "$new_att_count" ] && is_last_att=1
+    tree_line 3 "$is_last_att" "Downloading attachment ${CLR_WHITE}${filename}${CLR_RESET}"
+    curl -sL "$att_url" -o "$page_dir/$filename"
+  done <<EOF
+$attachments
+EOF
 }
