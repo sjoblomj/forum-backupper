@@ -6,9 +6,9 @@ get_board_name() {
 
   name="$(echo "$html" \
     | tr '\n' ' ' \
-    | sed -nE 's/.*<div class="titleBox">[[:space:]]*<[^>]+>[[:space:]]*([^<]+).*/\1/p' \
+    | LC_ALL=C sed -nE 's/.*<div class="titleBox">[[:space:]]*<[^>]+>[[:space:]]*([^<]+).*/\1/p' \
     | head -1 \
-    | sed -E 's/^[[:space:]]+|[[:space:]]+$//')"
+    | LC_ALL=C sed -E 's/^[[:space:]]+|[[:space:]]+$//')"
 
   [ -z "$name" ] && name="Board-$board_id"
 
@@ -21,10 +21,10 @@ get_thread_title() {
 
   title="$(echo "$html" \
     | tr '\n' ' ' \
-    | grep -oE '<div class="titleBox">[[:space:]]*<[^>]+>[[:space:]]*[^<]+' \
+    | LC_ALL=C grep -oE '<div class="titleBox">[[:space:]]*<[^>]+>[[:space:]]*[^<]+' \
     | head -1 \
-    | sed -E 's#.*<div class="titleBox">[[:space:]]*<[^>]+>[[:space:]]*##' \
-    | sed -E 's/^[[:space:]]+|[[:space:]]+$//')"
+    | LC_ALL=C sed -E 's#.*<div class="titleBox">[[:space:]]*<[^>]+>[[:space:]]*##' \
+    | LC_ALL=C sed -E 's/^[[:space:]]+|[[:space:]]+$//')"
 
   [ -z "$title" ] && title="Thread-$thread_id"
 

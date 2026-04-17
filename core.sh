@@ -52,9 +52,10 @@ decode_html() {
 }
 
 sanitize_filename() {
-  tr '/' '-' \
-  | tr -d '\r' \
-  | sed -E 's/[<>:"\\|?*]/_/g'
+  LC_ALL=C tr '/' '-' \
+  | LC_ALL=C tr -d '\r' \
+  | LC_ALL=C sed -E 's/[<>:"\\|?*]/_/g' \
+  | LC_ALL=C tr -c '[:print:]\n' '_'
 }
 
 metadata_file() {
