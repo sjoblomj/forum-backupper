@@ -177,7 +177,7 @@ EOF
 $threads
 EOF
 
-    if $has_skip; then
+    if $has_skip && $VERBOSE; then
       child_idx=$((child_idx + 1))
       is_last=0; [ "$child_idx" -eq "$total_children" ] && is_last=1
       tree_line 1 "$is_last" "${CLR_GREY}Skipping unchanged threads: ${skip_ids}${CLR_RESET}"
