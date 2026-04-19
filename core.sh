@@ -110,8 +110,8 @@ sync_board() {
   fi
 
   board_meta="$(metadata_file "$board_dir")"
-  last_board_page="$(get_meta last_board_page "$board_meta")"
-  [ -z "$last_board_page" ] && last_board_page=0
+  max_page_seen="$(get_meta max_page_seen "$board_meta")"
+  fully_synced=false; [ -n "$max_page_seen" ] && fully_synced=true
   page=1
 
   while :; do
@@ -122,7 +122,7 @@ sync_board() {
 
     threads="$(echo "$html" | parse_threads || true)"
 
-    echo " - threads count: $(echo "$threads" | wc -l)"
+    echo " - threads count: $(printf '%s' "$threads" | awk 'END{print NR}')"
 
     if [ -z "$threads" ]; then
       tree_line 1 1 "No threads found on page ${CLR_YELLOW}${page}${CLR_RESET} — stopping"
@@ -145,7 +145,7 @@ EOF
 
     has_skip=false; [ -n "$skip_ids" ] && has_skip=true
     will_stop=false
-    [ "$sync_count" -eq 0 ] && [ "$page" -ge "$last_board_page" ] && will_stop=true
+    [ "$sync_count" -eq 0 ] && $fully_synced && will_stop=true
 
     total_children=$sync_count
     $has_skip && total_children=$((total_children + 1))
@@ -191,7 +191,11 @@ EOF
     page=$((page + 1))
   done
 
-  set_meta last_board_page "$((page - 1))" "$board_meta"
+  new_max="$((page - 1))"
+  if [ -n "$max_page_seen" ] && [ "$max_page_seen" -gt "$new_max" ]; then
+    new_max="$max_page_seen"
+  fi
+  set_meta max_page_seen "$new_max" "$board_meta"
 }
 
 find_thread_dir() {
@@ -252,17 +256,17 @@ sync_thread() {
   fi
 
   # Fetch pages
-  page="$start_page"
-  while [ "$page" -le "$total_pages" ]; do
-    is_last_page=0; [ "$page" -eq "$total_pages" ] && is_last_page=1
+  thread_page="$start_page"
+  while [ "$thread_page" -le "$total_pages" ]; do
+    is_last_page=0; [ "$thread_page" -eq "$total_pages" ] && is_last_page=1
 
-    if [ "$page" -eq 1 ]; then
-      fetch_thread_page "$thread_dir" "$thread_id" "$page" "$is_last_page" "$html_page1"
+    if [ "$thread_page" -eq 1 ]; then
+      fetch_thread_page "$thread_dir" "$thread_id" "$thread_page" "$is_last_page" "$html_page1"
     else
-      fetch_thread_page "$thread_dir" "$thread_id" "$page" "$is_last_page"
+      fetch_thread_page "$thread_dir" "$thread_id" "$thread_page" "$is_last_page"
     fi
 
-    page=$((page + 1))
+    thread_page=$((thread_page + 1))
   done
 
   # Save metadata
