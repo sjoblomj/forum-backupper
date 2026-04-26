@@ -215,27 +215,27 @@ sync_thread() {
   is_last="$3"
 
   # Fetch page 1 (needed for title + pagination)
-  url="$(get_thread_page_url "$thread_id" 1)"
-  html_page1="$(fetch "$url")"
+  thread_url="$(get_thread_page_url "$thread_id" 1)"
+  html_page1="$(fetch "$thread_url")"
 
   # Extract title
   thread_title="$(get_thread_title "$html_page1" "$thread_id" | sanitize_filename)"
   tree_line 1 "$is_last" "Syncing thread ${CLR_RED}${thread_id}${CLR_RESET} - ${CLR_WHITE}${thread_title}${CLR_RESET}"
-  desired_dir="$board_dir/$thread_id - $thread_title"
+  thread_desired_dir="$board_dir/$thread_id - $thread_title"
 
   # Find existing directory (by ID only)
-  existing_dir="$(find_thread_dir "$board_dir" "$thread_id")"
+  thread_existing_dir="$(find_thread_dir "$board_dir" "$thread_id")"
 
-  if [ -n "$existing_dir" ]; then
-    thread_dir="$existing_dir"
+  if [ -n "$thread_existing_dir" ]; then
+    thread_dir="$thread_existing_dir"
 
     # Rename if title changed
-    if [ "$existing_dir" != "$desired_dir" ]; then
-      mv "$existing_dir" "$desired_dir"
-      thread_dir="$desired_dir"
+    if [ "$thread_existing_dir" != "$thread_desired_dir" ]; then
+      mv "$thread_existing_dir" "$thread_desired_dir"
+      thread_dir="$thread_desired_dir"
     fi
   else
-    thread_dir="$desired_dir"
+    thread_dir="$thread_desired_dir"
     ensure_dir "$thread_dir"
   fi
 
@@ -276,25 +276,25 @@ sync_thread() {
 fetch_thread_page() {
   thread_dir="$1"
   thread_id="$2"
-  page="$3"
+  thread_page="$3"
   is_last="$4"
   html_override="${5:-}"
 
-  page_dir="$thread_dir/$page"
+  page_dir="$thread_dir/$thread_page"
   ensure_dir "$page_dir"
 
-  url="$(get_thread_page_url "$thread_id" "$page")"
-  tree_line 2 "$is_last" "Thread ${CLR_RED}${thread_id}${CLR_RESET} page ${CLR_YELLOW}${page}${CLR_RESET}"
+  thread_url="$(get_thread_page_url "$thread_id" "$thread_page")"
+  tree_line 2 "$is_last" "Thread ${CLR_RED}${thread_id}${CLR_RESET} page ${CLR_YELLOW}${thread_page}${CLR_RESET}"
 
   if [ -n "$html_override" ]; then
-    html="$html_override"
+    thread_html="$html_override"
   else
-    html="$(fetch "$url")"
+    thread_html="$(fetch "$thread_url")"
   fi
 
-  echo "$html" > "$page_dir/page.html"
+  echo "$thread_html" > "$page_dir/page.html"
 
-  attachments="$(echo "$html" | parse_attachments)"
+  attachments="$(echo "$thread_html" | parse_attachments)"
   new_att_count="$(count_new_attachments "$page_dir" "$attachments")"
   download_new_attachments "$page_dir" "$attachments" "$new_att_count"
 }
