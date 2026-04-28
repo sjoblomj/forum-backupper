@@ -71,7 +71,16 @@ get_thread_page_url() {
   fi
 }
 
-parse_total_pages() {
+parse_board_total_pages() {
+  max="$(grep -Eo '/forum/[0-9]+/[0-9]+/' \
+    | sed -E 's#.*/([0-9]+)/$#\1#' \
+    | sort -n \
+    | tail -1)"
+
+  echo "${max:-0}" | awk '{print $1 + 1}'
+}
+
+parse_thread_total_pages() {
   grep -Eo '/topic/[0-9]+/[0-9]+/' \
   | sed -E 's#.*/([0-9]+)/$#\1#' \
   | sort -n \

@@ -89,6 +89,8 @@ run_backup() {
 sync_board() {
   board_id="$1"
 
+  ensure_dir "$OUTPUT_DIR"
+
   board_name="$(get_board_name "$board_id" | sanitize_filename)"
   desired_dir="$OUTPUT_DIR/${board_id} - ${board_name}"
 
@@ -116,9 +118,15 @@ sync_board() {
 
   while :; do
     url="$(get_board_page_url "$board_id" "$page")"
-    printf "Board ${CLR_RED}%s${CLR_RESET} page ${CLR_YELLOW}%s${CLR_RESET}" "$board_id" "$page"
 
     html="$(fetch "$url")"
+
+    board_total_pages="$(echo "$html" | parse_board_total_pages)"
+    if [ -n "$board_total_pages" ] && [ "$page" -gt "$board_total_pages" ]; then
+      break
+    fi
+
+    printf "Board ${CLR_RED}%s${CLR_RESET} page ${CLR_YELLOW}%s${CLR_RESET}" "$board_id" "$page"
 
     threads="$(echo "$html" | parse_threads || true)"
 
@@ -245,7 +253,7 @@ sync_thread() {
   [ -z "$last_page" ] && last_page=1
 
   # Detect total pages
-  total_pages="$(echo "$html_page1" | parse_total_pages)"
+  total_pages="$(echo "$html_page1" | parse_thread_total_pages)"
   [ -z "$total_pages" ] && total_pages=1
 
   # Determine start page

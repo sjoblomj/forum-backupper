@@ -90,15 +90,16 @@ OUTPUT_DIR="./backup/staredit"
 
 An adapter is a shell script placed in `adapters/<name>.sh`. It must implement the following functions:
 
-| Function              | Arguments           | Returns                             |
-|-----------------------|---------------------|-------------------------------------|
-| `get_board_name`      | `board_id`          | Board display name                  |
-| `get_board_page_url`  | `board_id`, `page`  | URL of that board page              |
-| `parse_threads`       | *(stdin: HTML)*     | Lines of `thread_id\|activity_tag`  |
-| `get_thread_page_url` | `thread_id`, `page` | URL of that thread page             |
-| `get_thread_title`    | `html`, `thread_id` | Thread title                        |
-| `parse_total_pages`   | *(stdin: HTML)*     | Total number of pages in the thread |
-| `parse_attachments`   | *(stdin: HTML)*     | Lines of `url\|filename`            |
+| Function                   | Arguments           | Returns                                      |
+|----------------------------|---------------------|----------------------------------------------|
+| `get_board_name`           | `board_id`          | Board display name                           |
+| `get_board_page_url`       | `board_id`, `page`  | URL of that board page                       |
+| `parse_board_total_pages`  | *(stdin: HTML)*     | Total number of pages in the board           |
+| `parse_threads`            | *(stdin: HTML)*     | Lines of `thread_id\|activity_tag`           |
+| `get_thread_page_url`      | `thread_id`, `page` | URL of that thread page                      |
+| `get_thread_title`         | `html`, `thread_id` | Thread title                                 |
+| `parse_thread_total_pages` | *(stdin: HTML)*     | Total number of pages in the thread          |
+| `parse_attachments`        | *(stdin: HTML)*     | Lines of `url\|filename`                     |
 
 ## Dependencies
 
