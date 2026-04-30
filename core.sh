@@ -115,13 +115,16 @@ sync_board() {
   max_page_seen="$(get_meta max_page_seen "$board_meta")"
   fully_synced=false; [ -n "$max_page_seen" ] && fully_synced=true
   page=1
+  board_total_pages=""
 
   while :; do
     url="$(get_board_page_url "$board_id" "$page")"
 
     html="$(fetch "$url")"
 
-    board_total_pages="$(echo "$html" | parse_board_total_pages)"
+    if [ -z "$board_total_pages" ]; then
+      board_total_pages="$(echo "$html" | parse_board_total_pages)"
+    fi
     if [ -n "$board_total_pages" ] && [ "$page" -gt "$board_total_pages" ]; then
       break
     fi
