@@ -227,7 +227,15 @@ staredit_strip_centering_divs() {
 }
 
 staredit_expand_encase_boxes() {
-  local mode="${1:-render}"
+  staredit_expand_encase_boxes_mode render
+}
+
+staredit_report_encase_boxes() {
+  staredit_expand_encase_boxes_mode report
+}
+
+staredit_expand_encase_boxes_mode() {
+  local mode="$1"
   LC_ALL=C awk -v mode="$mode" '
     {
       text = text $0 "\n"
