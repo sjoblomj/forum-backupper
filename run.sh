@@ -5,15 +5,27 @@ set -eu
 VERBOSE=false
 CONF=""
 
+usage() {
+  echo "Usage: $0 [--verbose] <config-file>"
+  echo
+  echo "Options:"
+  echo "  -h, --help  Show this help message and exit"
+  echo "  --verbose   Enable verbose output"
+}
+
 for arg in "$@"; do
   case "$arg" in
+    -h|--help)
+      usage
+      exit 0
+      ;;
     --verbose) VERBOSE=true ;;
     *) CONF="$arg" ;;
   esac
 done
 
 if [ -z "$CONF" ]; then
-  echo "Usage: $0 [--verbose] <config-file>" >&2
+  usage >&2
   exit 1
 fi
 
