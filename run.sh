@@ -6,10 +6,11 @@ VERBOSE=false
 CONF=""
 
 usage() {
-  echo "Usage: $0 [--verbose] <config-file>"
+  echo "Usage: $0 [--sync] [--verbose] <config-file>"
   echo
   echo "Options:"
   echo "  -h, --help  Show this help message and exit"
+  echo "  --sync      Sync/download the forum (default mode)"
   echo "  --verbose   Enable verbose output"
 }
 
@@ -19,6 +20,7 @@ for arg in "$@"; do
       usage
       exit 0
       ;;
+    --sync) ;;
     --verbose) VERBOSE=true ;;
     *) CONF="$arg" ;;
   esac
