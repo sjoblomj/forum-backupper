@@ -3,14 +3,16 @@ set -eu
 #set -x
 
 VERBOSE=false
+MODE="sync"
 CONF=""
 
 usage() {
-  echo "Usage: $0 [--sync] [--verbose] <config-file>"
+  echo "Usage: $0 [--sync|--convert] [--verbose] <config-file>"
   echo
   echo "Options:"
   echo "  -h, --help  Show this help message and exit"
   echo "  --sync      Sync/download the forum (default mode)"
+  echo "  --convert   Convert existing page.html files into page.json"
   echo "  --verbose   Enable verbose output"
 }
 
@@ -20,7 +22,8 @@ for arg in "$@"; do
       usage
       exit 0
       ;;
-    --sync) ;;
+    --sync) MODE="sync" ;;
+    --convert) MODE="convert" ;;
     --verbose) VERBOSE=true ;;
     *) CONF="$arg" ;;
   esac
@@ -38,4 +41,7 @@ source "$CONF"
 source "./core.sh"
 source "./adapters/$ADAPTER.sh"
 
-run_backup
+case "$MODE" in
+  sync) run_backup ;;
+  convert) convert_backup ;;
+esac

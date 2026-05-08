@@ -86,6 +86,30 @@ run_backup() {
   done
 }
 
+convert_backup() {
+  [ -d "$OUTPUT_DIR" ] || {
+    echo "Output dir not found: $OUTPUT_DIR" >&2
+    exit 1
+  }
+
+  type thread_to_json >/dev/null 2>&1 || {
+    echo "Adapter '$ADAPTER' does not define thread_to_json" >&2
+    exit 1
+  }
+
+  find "$OUTPUT_DIR" -type f -name 'page.html' -print0 \
+    | while IFS= read -r -d '' page_file; do
+        page_dir="$(dirname "$page_file")"
+        thread_dir="$(dirname "$page_dir")"
+        thread_name="$(basename "$thread_dir")"
+        thread_id="${thread_name%% -*}"
+        json_file="$page_dir/page.json"
+
+        printf 'Converting %s\n' "$page_file"
+        thread_to_json "$(cat "$page_file")" "$thread_id" > "$json_file"
+      done
+}
+
 sync_board() {
   board_id="$1"
 
