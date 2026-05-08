@@ -126,7 +126,7 @@ sync_board() {
     if [ "$existing_dir" != "$desired_dir" ]; then
       printf "Renaming board dir:\n"
       printf "  ${CLR_WHITE}%s${CLR_RESET}\n" "$existing_dir"
-      printf "-> ${CLR_WHITE}%s${CLR_RESET}\n" "$desired_dir"
+      printf -- "-> ${CLR_WHITE}%s${CLR_RESET}\n" "$desired_dir"
       mv "$existing_dir" "$desired_dir"
       board_dir="$desired_dir"
     fi
