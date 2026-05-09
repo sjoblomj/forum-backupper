@@ -116,5 +116,3 @@ parse_attachments() {
     }
   '
 }
-
-source "$(dirname "${BASH_SOURCE[0]}")/../converters/staredit.sh"

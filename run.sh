@@ -42,6 +42,11 @@ source "./core.sh"
 source "./adapters/$ADAPTER.sh"
 
 case "$MODE" in
-  sync) run_backup ;;
-  convert) convert_backup ;;
+  sync)
+    run_backup
+  ;;
+  convert)
+    source "./converters/$ADAPTER.sh"
+    convert_backup
+  ;;
 esac
