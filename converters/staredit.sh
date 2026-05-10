@@ -219,6 +219,28 @@ staredit_normalize_markdown_bytes() {
   staredit_normalize_text_bytes markdown
 }
 
+staredit_extract_content_media_json() {
+  python3 -c '
+import json
+import re
+import sys
+
+text = sys.stdin.read()
+
+image_pattern = re.compile(r"!\[[^\]]*\]\(([^)\s]+)(?:\s+\"[^\"]*\")?\)")
+link_pattern = re.compile(r"(?<!\!)\[[^\]]*\]\(([^)\s]+)(?:\s+\"[^\"]*\")?\)")
+autolink_pattern = re.compile(r"<(https?://[^>]+)>")
+
+images = image_pattern.findall(text)
+links = link_pattern.findall(text)
+
+for url in autolink_pattern.findall(text):
+    links.append(url)
+
+json.dump({"images": images, "links": links}, sys.stdout, ensure_ascii=False)
+'
+}
+
 staredit_strip_centering_divs() {
   LC_ALL=C perl -0pe '
     s{<div style=(["])margin-left:auto;margin-right:auto;\s*text-align:center;\1>(.*?)</div>}{<br />$2<br />}gsi;
@@ -873,6 +895,8 @@ thread_to_json() {
           | staredit_post_markdown_fixes \
           | sed 's|<\(https\?://[^>]*\)>|[\1](\1)|g')"
 
+        content_media_json="$(printf '%s' "$markdown" | staredit_extract_content_media_json)"
+
         # jq handles all JSON string escaping safely
         jq -n \
           --arg pid            "$post_id"         \
@@ -892,11 +916,12 @@ thread_to_json() {
           --arg edit_ts        "$edit_ts"         \
           --arg edit_author    "$edit_author"     \
           --arg edit_reason    "$edit_reason"     \
+          --argjson content_media "$content_media_json" \
           --argjson attachments "$attachments_json" \
           '{post: {id:$pid, num:$pnum, url:$purl},
             timestamp: {orig:$timestamp_orig, iso8601:$timestamp},
             author: {name:$author, profile_id:$author_id, rank:$rank, avatar_url:$avatar_url, signature:$signature},
-            content: {orig:$content, markdown:$markdown,
+            content: {orig:$content, markdown:$markdown, images:$content_media.images, links:$content_media.links,
               edited: (if $edit_author != "" then {count: ($edit_count | tonumber), timestamp: {orig: $edit_ts_orig, iso8601: $edit_ts}, editor: $edit_author, reason: (if $edit_reason != "" then $edit_reason else null end)} else null end),
               attachments: $attachments}}'
       done \
