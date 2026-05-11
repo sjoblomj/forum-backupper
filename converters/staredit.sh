@@ -897,6 +897,11 @@ thread_to_json() {
 
         content_media_json="$(printf '%s' "$markdown" | staredit_extract_content_media_json)"
 
+        # Use temp files for large fields to avoid ARG_MAX limits
+        _cf="$(mktemp)" _mf="$(mktemp)"
+        printf '%s' "$content"  > "$_cf"
+        printf '%s' "$markdown" > "$_mf"
+
         # jq handles all JSON string escaping safely
         jq -n \
           --arg pid            "$post_id"         \
@@ -909,8 +914,8 @@ thread_to_json() {
           --arg rank           "$rank"            \
           --arg avatar_url     "$avatar_url"      \
           --arg signature      "$signature"       \
-          --arg content        "$content"         \
-          --arg markdown       "$markdown"        \
+          --rawfile content    "$_cf"             \
+          --rawfile markdown   "$_mf"             \
           --arg edit_count     "$edit_count"      \
           --arg edit_ts_orig   "$edit_ts_orig"    \
           --arg edit_ts        "$edit_ts"         \
@@ -924,6 +929,8 @@ thread_to_json() {
             content: {orig:$content, markdown:$markdown, images:$content_media.images, links:$content_media.links,
               edited: (if $edit_author != "" then {count: ($edit_count | tonumber), timestamp: {orig: $edit_ts_orig, iso8601: $edit_ts}, editor: $edit_author, reason: (if $edit_reason != "" then $edit_reason else null end)} else null end),
               attachments: $attachments}}'
+
+        rm -f "$_cf" "$_mf"
       done \
     | jq -s '.')"   # collect the stream of objects into an array
 
@@ -931,6 +938,5 @@ thread_to_json() {
     --arg  tid   "$thread_id" \
     --arg  title "$title"     \
     --argjson poll  "$poll_json"  \
-    --argjson posts "$posts_json" \
-    '{thread_id:$tid, title:$title, poll:$poll, posts:$posts}'
+    '{thread_id:$tid, title:$title, poll:$poll, posts: input}' <<< "$posts_json"
 }
