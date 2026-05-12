@@ -846,17 +846,19 @@ thread_to_json() {
         # Extract attachments, then strip the attachment section from content
         attachments_json="$(printf '%s' "$content" | LC_ALL=C awk '
           /class="attachmentbox"/ {
-            if (filename != "") print filename "\x01" hits "\x01" size
-            filename = ""; hits = ""; size = ""; in_attach = 1; next
+	            if (filename != "") print filename "\x01" url "\x01" hits "\x01" size
+	            filename = ""; url = ""; hits = ""; size = ""; in_attach = 1; next
           }
-          in_attach && match($0, /href=[^>]+>([^<]+)<\/a>/, m) { filename = m[1] }
+	          in_attach && match($0, /href="([^"]+)"[^>]*>([^<]+)<\/a>/, m) {
+	            url = m[1]; filename = m[2]
+	          }
           in_attach && match($0, /Hits: ([0-9]+) Size: ([^<]+)/, m) {
             hits = m[1]; size = m[2]; gsub(/[[:space:]]+$/, "", size)
           }
-          END { if (filename != "") print filename "\x01" hits "\x01" size }
-        ' | while IFS=$'\x01' read -r fname fhits fsize; do
-            jq -n --arg fn "$fname" --arg h "$fhits" --arg s "$fsize" --arg pid "$post_id" \
-              '{"filename_orig": $fn, "filename_disk": ($pid + "-" + $fn), "hits": ($h | tonumber), "size": $s}'
+	          END { if (filename != "") print filename "\x01" url "\x01" hits "\x01" size }
+	        ' | while IFS=$'\x01' read -r fname furl fhits fsize; do
+            jq -n --arg fn "$fname" --arg u "$furl" --arg h "$fhits" --arg s "$fsize" --arg pid "$post_id" \
+              '{"filename_orig": $fn, "filename_disk": ($pid + "-" + $fn), "url": $u, "hits": ($h | tonumber), "size": $s}'
           done | jq -s '.')"
 
         content="$(printf '%s' "$content" | LC_ALL=C awk '/<b>Attachments:<\/b>/ { exit } { print }')"
