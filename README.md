@@ -9,7 +9,7 @@ A Bash tool for incrementally backing up forum boards. It crawls a forum board-b
 The tool is made up of three layers:
 
 - **`run.sh`** — entry point; loads a config file and runs either sync or conversion
-- **`core.sh`** — forum-agnostic engine; handles crawling, change detection, directory management and metadata bookkeeping
+- **`lib/*.sh`** — forum-agnostic shared shell libraries for syncing, processing, worklists, and common helpers
 - **`adapters/<name>.sh`** — forum-specific HTML parsing, URL construction and HTML→JSON conversion
 
 This separation means the core logic never needs to change when adding support for a new forum software — only a new adapter is needed.

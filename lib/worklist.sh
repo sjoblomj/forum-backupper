@@ -1,0 +1,30 @@
+WORKLIST_FILE=""
+
+worklist_init() {
+  WORKLIST_FILE="$(mktemp)"
+}
+
+worklist_add_page_dir() {
+  [ -n "${WORKLIST_FILE:-}" ] || {
+    echo "Worklist has not been initialized" >&2
+    exit 1
+  }
+
+  printf '%s\0' "$1" >> "$WORKLIST_FILE"
+}
+
+worklist_each_page_dir() {
+  callback="$1"
+
+  [ -n "${WORKLIST_FILE:-}" ] || return 0
+  [ -f "$WORKLIST_FILE" ] || return 0
+
+  while IFS= read -r -d '' page_dir; do
+    "$callback" "$page_dir"
+  done < "$WORKLIST_FILE"
+}
+
+worklist_cleanup() {
+  [ -n "${WORKLIST_FILE:-}" ] && [ -f "$WORKLIST_FILE" ] && rm -f "$WORKLIST_FILE"
+  WORKLIST_FILE=""
+}

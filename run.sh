@@ -40,18 +40,24 @@ export VERBOSE
 
 source "$CONF"
 
-source "./core.sh"
 source "./adapters/$ADAPTER.sh"
 
 case "$MODE" in
   sync)
+    source "./lib/common.sh"
+    source "./lib/worklist.sh"
+    source "./lib/sync.sh"
     run_backup
   ;;
   convert)
+    source "./lib/common.sh"
+    source "./lib/process.sh"
     source "./converters/$ADAPTER.sh"
     convert_backup
   ;;
   validate)
+    source "./lib/common.sh"
+    source "./lib/process.sh"
     echo "TODO" # TODO
   ;;
 esac
