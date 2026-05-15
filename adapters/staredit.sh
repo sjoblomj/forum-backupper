@@ -2,7 +2,7 @@ get_board_name() {
   board_id="$1"
 
   url="$(get_board_page_url "$board_id" 1)"
-  html="$(fetch "$url")"
+  html="$(fetch_url "$url")"
 
   name="$(echo "$html" \
     | tr '\n' ' ' \

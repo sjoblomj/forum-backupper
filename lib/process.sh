@@ -21,11 +21,7 @@ convert_page_dir() {
   thread_to_json "$(cat "$page_file")" "$thread_id" > "$json_file"
 }
 
-process_page_dir() {
-  convert_page_dir "$1"
-}
-
-convert_backup() {
+run_convert_mode() {
   [ -d "$OUTPUT_DIR" ] || {
     echo "Output dir not found: $OUTPUT_DIR" >&2
     exit 1

@@ -5,7 +5,7 @@ CLR_YELLOW='\033[0;33m'
 CLR_RESET='\033[0m'
 
 # Prefix inherited by children at each nesting level.
-# Set automatically by tree_line when printing a connector.
+# Set automatically by log_tree_line when printing a connector.
 _lvl2_pre=""
 _lvl3_pre=""
 
@@ -13,7 +13,7 @@ _lvl3_pre=""
 #   $1 = nesting level (1, 2 or 3)
 #   $2 = is_last (1 if last child, 0 otherwise)
 #   remaining args = message (interpreted by printf %b)
-tree_line() {
+log_tree_line() {
   _tl_level="$1"; _tl_last="$2"; shift 2
   if [ "$_tl_last" -eq 1 ]; then
     _tl_conn='└── '; _tl_cont='    '
@@ -27,7 +27,7 @@ tree_line() {
   esac
 }
 
-fetch() {
+fetch_url() {
   url="$1"
   curl -sL "$url"
 }
@@ -51,18 +51,18 @@ decode_html() {
     -e 's/&#0*38;/\&/g'
 }
 
-sanitize_filename() {
+sanitize_filepath() {
   LC_ALL=C tr '/' '-' \
   | LC_ALL=C tr -d '\r' \
   | LC_ALL=C sed -E 's/[<>:"\\|?*]/_/g' \
   | LC_ALL=C tr -c '[:print:]\n' '_'
 }
 
-metadata_file() {
+get_metadata_path() {
   echo "$1/.metadata"
 }
 
-get_meta() {
+metadata_get() {
   key="$1"
   file="$2"
 
@@ -71,7 +71,7 @@ get_meta() {
   grep "^$key=" "$file" 2>/dev/null | cut -d= -f2 || true
 }
 
-set_meta() {
+metadata_set() {
   key="$1"
   value="$2"
   file="$3"

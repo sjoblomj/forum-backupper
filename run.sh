@@ -47,13 +47,13 @@ case "$MODE" in
     source "./lib/common.sh"
     source "./lib/worklist.sh"
     source "./lib/sync.sh"
-    run_backup
+    run_sync_mode
   ;;
   convert)
     source "./lib/common.sh"
     source "./lib/process.sh"
     source "./converters/$ADAPTER.sh"
-    convert_backup
+    run_convert_mode
   ;;
   validate)
     source "./lib/common.sh"

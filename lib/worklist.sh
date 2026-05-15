@@ -13,7 +13,7 @@ worklist_add_page_dir() {
   printf '%s\0' "$1" >> "$WORKLIST_FILE"
 }
 
-worklist_each_page_dir() {
+worklist_for_each_page_dir() {
   callback="$1"
 
   [ -n "${WORKLIST_FILE:-}" ] || return 0

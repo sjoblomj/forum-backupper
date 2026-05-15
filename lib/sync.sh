@@ -1,4 +1,4 @@
-run_backup() {
+run_sync_mode() {
   for board_id in $BOARDS; do
     sync_board "$board_id"
   done
@@ -9,7 +9,7 @@ sync_board() {
 
   ensure_dir "$OUTPUT_DIR"
 
-  board_name="$(get_board_name "$board_id" | sanitize_filename)"
+  board_name="$(get_board_name "$board_id" | sanitize_filepath)"
   desired_dir="$OUTPUT_DIR/${board_id} - ${board_name}"
 
   existing_dir="$(find_board_dir "$board_id")"
@@ -29,8 +29,8 @@ sync_board() {
     ensure_dir "$board_dir"
   fi
 
-  board_meta="$(metadata_file "$board_dir")"
-  max_page_seen="$(get_meta max_page_seen "$board_meta")"
+  board_meta="$(get_metadata_path "$board_dir")"
+  max_page_seen="$(metadata_get max_page_seen "$board_meta")"
   fully_synced=false; [ -n "$max_page_seen" ] && fully_synced=true
   page=1
   board_total_pages=""
@@ -38,7 +38,7 @@ sync_board() {
   while :; do
     url="$(get_board_page_url "$board_id" "$page")"
 
-    html="$(fetch "$url")"
+    html="$(fetch_url "$url")"
 
     if [ -z "$board_total_pages" ]; then
       board_total_pages="$(echo "$html" | parse_board_total_pages)"
@@ -54,14 +54,14 @@ sync_board() {
     echo " - threads count: $(printf '%s' "$threads" | awk 'END{print NR}')"
 
     if [ -z "$threads" ]; then
-      tree_line 1 1 "No threads found on page ${CLR_YELLOW}${page}${CLR_RESET} — stopping"
+      log_tree_line 1 1 "No threads found on page ${CLR_YELLOW}${page}${CLR_RESET} — stopping"
       break
     fi
 
     sync_count=0
     skip_ids=""
     while IFS='|' read -r tid activity; do
-      stored_tag="$(get_meta "$tid" "$board_meta")"
+      stored_tag="$(metadata_get "$tid" "$board_meta")"
       if [ "$stored_tag" = "$activity" ]; then
         skip_ids="${skip_ids:+$skip_ids, }$tid"
       else
@@ -84,13 +84,13 @@ EOF
       existing_dir="$(find_thread_dir "$board_dir" "$tid")"
       if [ -n "$existing_dir" ]; then
         old_name="$(basename "$existing_dir")"
-        new_name="$(echo "$old_name" | decode_html | sanitize_filename)"
+        new_name="$(echo "$old_name" | decode_html | sanitize_filepath)"
         if [ "$old_name" != "$new_name" ]; then
           mv "$existing_dir" "$board_dir/$new_name"
         fi
       fi
 
-      stored_tag="$(get_meta "$tid" "$board_meta")"
+      stored_tag="$(metadata_get "$tid" "$board_meta")"
       if [ "$stored_tag" = "$activity" ]; then
         continue
       fi
@@ -98,7 +98,7 @@ EOF
       child_idx=$((child_idx + 1))
       is_last=0; [ "$child_idx" -eq "$total_children" ] && is_last=1
       sync_thread "$board_dir" "$tid" "$is_last"
-      set_meta "$tid" "$activity" "$board_meta"
+      metadata_set "$tid" "$activity" "$board_meta"
     done <<EOF
 $threads
 EOF
@@ -106,11 +106,11 @@ EOF
     if $has_skip && $VERBOSE; then
       child_idx=$((child_idx + 1))
       is_last=0; [ "$child_idx" -eq "$total_children" ] && is_last=1
-      tree_line 1 "$is_last" "${CLR_GREY}Skipping unchanged threads: ${skip_ids}${CLR_RESET}"
+      log_tree_line 1 "$is_last" "${CLR_GREY}Skipping unchanged threads: ${skip_ids}${CLR_RESET}"
     fi
 
     if $will_stop; then
-      tree_line 1 1 "No changes on page ${CLR_YELLOW}${page}${CLR_RESET} — stopping"
+      log_tree_line 1 1 "No changes on page ${CLR_YELLOW}${page}${CLR_RESET} — stopping"
       break
     fi
 
@@ -121,7 +121,7 @@ EOF
   if [ -n "$max_page_seen" ] && [ "$max_page_seen" -gt "$new_max" ]; then
     new_max="$max_page_seen"
   fi
-  set_meta max_page_seen "$new_max" "$board_meta"
+  metadata_set max_page_seen "$new_max" "$board_meta"
 }
 
 sync_thread() {
@@ -130,10 +130,10 @@ sync_thread() {
   is_last="$3"
 
   thread_url="$(get_thread_page_url "$thread_id" 1)"
-  html_page1="$(fetch "$thread_url")"
+  html_page1="$(fetch_url "$thread_url")"
 
-  thread_title="$(get_thread_title "$html_page1" "$thread_id" | sanitize_filename)"
-  tree_line 1 "$is_last" "Syncing thread ${CLR_RED}${thread_id}${CLR_RESET} - ${CLR_WHITE}${thread_title}${CLR_RESET}"
+  thread_title="$(get_thread_title "$html_page1" "$thread_id" | sanitize_filepath)"
+  log_tree_line 1 "$is_last" "Syncing thread ${CLR_RED}${thread_id}${CLR_RESET} - ${CLR_WHITE}${thread_title}${CLR_RESET}"
   thread_desired_dir="$board_dir/$thread_id - $thread_title"
 
   thread_existing_dir="$(find_thread_dir "$board_dir" "$thread_id")"
@@ -150,8 +150,8 @@ sync_thread() {
     ensure_dir "$thread_dir"
   fi
 
-  meta="$(metadata_file "$thread_dir")"
-  last_page="$(get_meta last_page "$meta")"
+  meta="$(get_metadata_path "$thread_dir")"
+  last_page="$(metadata_get last_page "$meta")"
   [ -z "$last_page" ] && last_page=1
 
   total_pages="$(echo "$html_page1" | parse_thread_total_pages)"
@@ -168,18 +168,18 @@ sync_thread() {
     is_last_page=0; [ "$thread_page" -eq "$total_pages" ] && is_last_page=1
 
     if [ "$thread_page" -eq 1 ]; then
-      fetch_thread_page "$thread_dir" "$thread_id" "$thread_page" "$is_last_page" "$html_page1"
+      fetch_and_store_thread_page "$thread_dir" "$thread_id" "$thread_page" "$is_last_page" "$html_page1"
     else
-      fetch_thread_page "$thread_dir" "$thread_id" "$thread_page" "$is_last_page"
+      fetch_and_store_thread_page "$thread_dir" "$thread_id" "$thread_page" "$is_last_page"
     fi
 
     thread_page=$((thread_page + 1))
   done
 
-  set_meta last_page "$total_pages" "$meta"
+  metadata_set last_page "$total_pages" "$meta"
 }
 
-fetch_thread_page() {
+fetch_and_store_thread_page() {
   thread_dir="$1"
   thread_id="$2"
   thread_page="$3"
@@ -190,22 +190,22 @@ fetch_thread_page() {
   ensure_dir "$page_dir"
 
   thread_url="$(get_thread_page_url "$thread_id" "$thread_page")"
-  tree_line 2 "$is_last" "Thread ${CLR_RED}${thread_id}${CLR_RESET} page ${CLR_YELLOW}${thread_page}${CLR_RESET}"
+  log_tree_line 2 "$is_last" "Thread ${CLR_RED}${thread_id}${CLR_RESET} page ${CLR_YELLOW}${thread_page}${CLR_RESET}"
 
   if [ -n "$html_override" ]; then
     thread_html="$html_override"
   else
-    thread_html="$(fetch "$thread_url")"
+    thread_html="$(fetch_url "$thread_url")"
   fi
 
   echo "$thread_html" > "$page_dir/page.html"
 
   attachments="$(echo "$thread_html" | parse_attachments)"
-  new_att_count="$(count_new_attachments "$page_dir" "$attachments")"
-  download_new_attachments "$page_dir" "$attachments" "$new_att_count"
+  missing_att_count="$(count_missing_attachments "$page_dir" "$attachments")"
+  download_missing_attachments "$page_dir" "$attachments" "$missing_att_count"
 }
 
-count_new_attachments() {
+count_missing_attachments() {
   page_dir="$1"
   attachments="$2"
 
@@ -220,18 +220,18 @@ EOF
   echo "$count"
 }
 
-download_new_attachments() {
+download_missing_attachments() {
   page_dir="$1"
   attachments="$2"
-  new_att_count="$3"
+  missing_att_count="$3"
 
   att_idx=0
   while IFS='|' read -r att_url filename; do
     [ -z "$att_url" ] && continue
     [ -f "$page_dir/$filename" ] && continue
     att_idx=$((att_idx + 1))
-    is_last_att=0; [ "$att_idx" -eq "$new_att_count" ] && is_last_att=1
-    tree_line 3 "$is_last_att" "Downloading attachment ${CLR_WHITE}${filename}${CLR_RESET}"
+    is_last_att=0; [ "$att_idx" -eq "$missing_att_count" ] && is_last_att=1
+    log_tree_line 3 "$is_last_att" "Downloading attachment ${CLR_WHITE}${filename}${CLR_RESET}"
     curl -sL "$att_url" -o "$page_dir/$filename"
   done <<EOF
 $attachments
