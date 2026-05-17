@@ -187,6 +187,7 @@ fetch_and_store_thread_page() {
   html_override="${5:-}"
 
   page_dir="$thread_dir/$thread_page"
+  page_file="$page_dir/page.html"
   ensure_dir "$page_dir"
 
   thread_url="$(get_thread_page_url "$thread_id" "$thread_page")"
@@ -198,7 +199,15 @@ fetch_and_store_thread_page() {
     thread_html="$(fetch_url "$thread_url")"
   fi
 
-  echo "$thread_html" > "$page_dir/page.html"
+  tmp_page_file="$(mktemp)"
+  printf '%s' "$thread_html" > "$tmp_page_file"
+
+  if [ -f "$page_file" ] && cmp -s "$tmp_page_file" "$page_file"; then
+    rm -f "$tmp_page_file"
+  else
+    mv "$tmp_page_file" "$page_file"
+    worklist_add_page_dir "$page_dir"
+  fi
 
   attachments="$(echo "$thread_html" | parse_attachments)"
   missing_att_count="$(count_missing_attachments "$page_dir" "$attachments")"

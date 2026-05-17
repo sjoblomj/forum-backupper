@@ -46,8 +46,16 @@ case "$MODE" in
   sync)
     source "./lib/common.sh"
     source "./lib/worklist.sh"
+    source "./lib/process.sh"
     source "./lib/sync.sh"
+    source "./converters/$ADAPTER.sh"
+
+    worklist_init
+    trap 'worklist_cleanup' EXIT
     run_sync_mode
+    worklist_for_each_page_dir process_page_dir
+    worklist_cleanup
+    trap - EXIT
   ;;
   convert)
     source "./lib/common.sh"
