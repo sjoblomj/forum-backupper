@@ -47,6 +47,8 @@ case "$MODE" in
     source "./lib/common.sh"
     source "./lib/worklist.sh"
     source "./lib/process.sh"
+    source "./validators/html_to_markdown.sh"
+    [ -f "./validators/$ADAPTER.sh" ] && source "./validators/$ADAPTER.sh"
     source "./lib/sync.sh"
     source "./converters/$ADAPTER.sh"
 
@@ -54,18 +56,36 @@ case "$MODE" in
     trap 'worklist_cleanup' EXIT
     run_sync_mode
     worklist_for_each_page_dir process_page_dir
+    worklist_for_each_page_dir validate_page_dir
     worklist_cleanup
     trap - EXIT
   ;;
   convert)
     source "./lib/common.sh"
+    source "./lib/worklist.sh"
     source "./lib/process.sh"
+    source "./validators/html_to_markdown.sh"
+    [ -f "./validators/$ADAPTER.sh" ] && source "./validators/$ADAPTER.sh"
     source "./converters/$ADAPTER.sh"
+
+    worklist_init
+    trap 'worklist_cleanup' EXIT
     run_convert_mode
+    worklist_for_each_page_dir validate_page_dir
+    worklist_cleanup
+    trap - EXIT
   ;;
   validate)
     source "./lib/common.sh"
-    source "./lib/process.sh"
-    echo "TODO" # TODO
+    source "./lib/worklist.sh"
+    source "./validators/html_to_markdown.sh"
+    [ -f "./validators/$ADAPTER.sh" ] && source "./validators/$ADAPTER.sh"
+
+    worklist_init
+    trap 'worklist_cleanup' EXIT
+    queue_all_page_dirs_for_validation
+    worklist_for_each_page_dir validate_page_dir
+    worklist_cleanup
+    trap - EXIT
   ;;
 esac

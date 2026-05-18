@@ -1,0 +1,136 @@
+validator_prepare_html_for_post_default() {
+  local post_id="${1:-}"
+  cat
+}
+
+validator_prepare_html_for_post() {
+  validator_prepare_html_for_post_default "$@"
+}
+
+validate_html_to_markdown_files() {
+  local html_file="$1"
+  local markdown_file="$2"
+  local context="$3"
+
+  python3 - "$html_file" "$markdown_file" "$context" <<'PY'
+import html as html_lib
+import pathlib
+import re
+import subprocess
+import sys
+
+html_path, markdown_path, context = sys.argv[1:4]
+html_text = pathlib.Path(html_path).read_text(encoding="utf-8", errors="surrogateescape")
+markdown_text = pathlib.Path(markdown_path).read_text(encoding="utf-8", errors="surrogateescape")
+
+def fail(message: str) -> None:
+    print(f"{context}: {message}", file=sys.stderr)
+    raise SystemExit(1)
+
+def normalize_whitespace(text: str) -> str:
+    return re.sub(r"\s+", " ", text).strip()
+
+if normalize_whitespace(markdown_text) == "":
+    fail("markdown is empty")
+
+if re.search(r"<(?:[A-Za-z][^>\n]*|/[A-Za-z][^>\n]*|![^>\n]*)>", markdown_text):
+    fail("markdown still contains HTML tags")
+
+plain = subprocess.run(
+    ["pandoc", "--from=gfm", "--to=plain", "--wrap=none"],
+    input=markdown_text,
+    text=True,
+    capture_output=True,
+)
+if plain.returncode != 0:
+    fail(f"could not render markdown to plain text for validation: {plain.stderr.strip()}")
+
+markdown_plain = normalize_whitespace(plain.stdout)
+segments = [
+    normalize_whitespace(html_lib.unescape(segment))
+    for segment in re.split(r"<[^>]*>", html_text)
+]
+segments = [segment for segment in segments if segment]
+
+cursor = 0
+for segment in segments:
+    position = markdown_plain.find(segment, cursor)
+    if position < 0:
+        preview = segment if len(segment) <= 120 else segment[:117] + "..."
+        fail(f"markdown is missing HTML text segment in order: {preview!r}")
+    cursor = position + len(segment)
+PY
+}
+
+validate_page_json_file() {
+  local json_file="$1"
+  local rows_file post_count failed post_id orig markdown _hf _mf
+
+  rows_file="$(mktemp)"
+  if ! jq -c '.posts[] | {post_id: .post.id, orig: .content.orig, markdown: .content.markdown}' "$json_file" > "$rows_file"; then
+    rm -f "$rows_file"
+    echo "Invalid page JSON: $json_file" >&2
+    return 1
+  fi
+
+  post_count=0
+  failed=0
+  while IFS= read -r row; do
+    [ -n "$row" ] || continue
+    post_count=$((post_count + 1))
+    post_id="$(printf '%s' "$row" | jq -r '.post_id')"
+    orig="$(printf '%s' "$row" | jq -r '.orig')"
+    markdown="$(printf '%s' "$row" | jq -r '.markdown')"
+
+    _hf="$(mktemp)" _mf="$(mktemp)"
+    printf '%s' "$orig" | validator_prepare_html_for_post "$post_id" > "$_hf"
+    printf '%s' "$markdown" > "$_mf"
+
+    if ! validate_html_to_markdown_files "$_hf" "$_mf" "$json_file post $post_id"; then
+      failed=1
+    fi
+
+    rm -f "$_hf" "$_mf"
+  done < "$rows_file"
+  rm -f "$rows_file"
+
+  [ "$post_count" -gt 0 ] || {
+    echo "No posts found in $json_file" >&2
+    return 1
+  }
+
+  [ "$failed" -eq 0 ]
+}
+
+validate_page_dir() {
+  local page_dir="$1"
+  local json_file="$page_dir/page.json"
+
+  [ -f "$json_file" ] || {
+    echo "Page JSON not found: $json_file" >&2
+    return 1
+  }
+
+  printf 'Validating %s\n' "$json_file"
+  validate_page_json_file "$json_file"
+}
+
+queue_all_page_dirs_for_validation() {
+  local page_json found
+
+  [ -d "$OUTPUT_DIR" ] || {
+    echo "Output dir not found: $OUTPUT_DIR" >&2
+    exit 1
+  }
+
+  found=0
+  while IFS= read -r -d '' page_json; do
+    found=1
+    worklist_add_page_dir "$(dirname "$page_json")"
+  done < <(find "$OUTPUT_DIR" -type f -name 'page.json' -print0)
+
+  [ "$found" -eq 1 ] || {
+    echo "No page.json files found under $OUTPUT_DIR" >&2
+    exit 1
+  }
+}

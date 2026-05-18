@@ -19,6 +19,7 @@ convert_page_dir() {
 
   printf 'Converting %s\n' "$page_file"
   thread_to_json "$(cat "$page_file")" "$thread_id" > "$json_file"
+  worklist_add_page_dir "$page_dir"
 }
 
 process_page_dir() {

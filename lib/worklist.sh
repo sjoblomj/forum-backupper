@@ -15,13 +15,20 @@ worklist_add_page_dir() {
 
 worklist_for_each_page_dir() {
   callback="$1"
+  batch_file=""
 
   [ -n "${WORKLIST_FILE:-}" ] || return 0
   [ -f "$WORKLIST_FILE" ] || return 0
 
+  batch_file="$(mktemp)"
+  cat "$WORKLIST_FILE" > "$batch_file"
+  : > "$WORKLIST_FILE"
+
   while IFS= read -r -d '' page_dir; do
     "$callback" "$page_dir"
-  done < "$WORKLIST_FILE"
+  done < "$batch_file"
+
+  rm -f "$batch_file"
 }
 
 worklist_cleanup() {

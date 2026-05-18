@@ -62,6 +62,7 @@ Modes:
 
 - `--sync` — sync/download the forum specified in the config file; this is the default mode
 - `--convert` — do not fetch anything; walk `OUTPUT_DIR`, convert each `page.html` into a sibling `page.json`, and overwrite any existing `page.json`
+- `--validate` — walk `OUTPUT_DIR`, validate each `page.json` post's `.content.markdown` against the adapter-prepared HTML derived from `.content.orig`
 
 Examples:
 
@@ -70,11 +71,14 @@ Examples:
 ./run.sh --sync configs/staredit.conf
 ./run.sh --verbose configs/staredit.conf
 ./run.sh --convert configs/staredit.conf
+./run.sh --validate configs/staredit.conf
 ```
 
 `--verbose` additionally prints a line listing skipped (unchanged) threads on each board page.
 
 `--convert` uses the loaded adapter's `thread_to_json` function and expects the existing backup layout created by sync mode.
+
+`--validate` checks that each post's generated Markdown is non-empty, does not still contain HTML tags, and still contains the prepared HTML text content in order.
 
 ## Configuration
 
@@ -122,6 +126,7 @@ To support `--convert`, the adapter must also implement:
 - `bash` — script runtime (`run.sh` uses Bash)
 - `curl` — for fetching pages and attachments
 - `jq` — for JSON construction in conversion-capable adapters
-- `pandoc` — for HTML→Markdown conversion in conversion-capable adapters
+- `pandoc` — for HTML→Markdown conversion and Markdown/plain-text validation in conversion-capable adapters
+- `python3` — for HTML→Markdown validation and for the `staredit` adapter's conversion helpers
 - Standard POSIX utilities: `sed`, `awk`, `grep`, `find`, `tr`
-- Additional adapter-specific tools may be required; for example, the `staredit` adapter also uses `python3` and `perl` during conversion
+- Additional adapter-specific tools may be required; for example, the `staredit` adapter also uses `perl` during conversion
