@@ -77,15 +77,8 @@ case "$MODE" in
   ;;
   validate)
     source "./lib/common.sh"
-    source "./lib/worklist.sh"
     source "./validators/html_to_markdown.sh"
     [ -f "./validators/$ADAPTER.sh" ] && source "./validators/$ADAPTER.sh"
-
-    worklist_init
-    trap 'worklist_cleanup' EXIT
-    queue_all_page_dirs_for_validation
-    worklist_for_each_page_dir validate_page_dir
-    worklist_cleanup
-    trap - EXIT
+    run_validate_mode
   ;;
 esac

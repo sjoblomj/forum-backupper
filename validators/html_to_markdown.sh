@@ -115,8 +115,8 @@ validate_page_dir() {
   validate_page_json_file "$json_file"
 }
 
-queue_all_page_dirs_for_validation() {
-  local page_json found
+run_validate_mode() {
+  local page_json found failed
 
   [ -d "$OUTPUT_DIR" ] || {
     echo "Output dir not found: $OUTPUT_DIR" >&2
@@ -124,13 +124,19 @@ queue_all_page_dirs_for_validation() {
   }
 
   found=0
+  failed=0
   while IFS= read -r -d '' page_json; do
     found=1
-    worklist_add_page_dir "$(dirname "$page_json")"
+    printf 'Validating %s\n' "$page_json"
+    if ! validate_page_json_file "$page_json"; then
+      failed=1
+    fi
   done < <(find "$OUTPUT_DIR" -type f -name 'page.json' -print0)
 
   [ "$found" -eq 1 ] || {
     echo "No page.json files found under $OUTPUT_DIR" >&2
     exit 1
   }
+
+  [ "$failed" -eq 0 ] || exit 1
 }
