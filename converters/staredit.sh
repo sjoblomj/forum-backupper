@@ -880,7 +880,7 @@ thread_to_json() {
           | sed 's|<div class="quote_name">Quote from <a [^>]*>\([^<]*\)</a></div>|<div class="quote_name">Quote from \1</div>|g' \
           | sed 's|<div class="quote_titleBox"><div class="quote_title"><div class="quote_nameBox"><div class="quote_name">Quote from \([^<]*\)</div></div></div></div>|<p><em>Quote from \1</em></p>|g' \
           | sed 's|<div class="quote_titleBox"><div class="quote_title"><div class="quote_nameBox"><div class="quote_name">Quote</div></div></div></div>|<p><em>Quote</em></p>|g' \
-          | sed 's|<iframe class=\"youtube-player\" type=\"text/html\" width=\"640\" height=\"385\" src=\"\([^"]*\)\" frameborder=\"0\"></iframe>|<a href="\1">YouTube</a>|g' \
+          | sed 's|<iframe class=\"youtube-player\" type=\"text/html\" width=\"[0-9]*\" height=\"[0-9]*\" src=\"\([^"]*\)\" frameborder=\"[0-9]*\"></iframe>|<a href="\1">YouTube</a>|g' \
           | sed 's|\([^>]\)<u>\([^<]*\)</u>\([^<]\)|\1<b>\2</b>\3|g' \
           | sed 's|<b><i><u>\([^<]*\)</u></i></b>|<i><b>\1</b></i>|g' \
           | sed 's|<u><i><b>\([^<]*\)</b></i></u>|<i><b>\1</b></i>|g' \
