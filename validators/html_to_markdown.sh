@@ -116,7 +116,7 @@ validate_page_dir() {
 }
 
 run_validate_mode() {
-  local page_json found failed
+  local page_json found failed err_file
 
   [ -d "$OUTPUT_DIR" ] || {
     echo "Output dir not found: $OUTPUT_DIR" >&2
@@ -127,10 +127,16 @@ run_validate_mode() {
   failed=0
   while IFS= read -r -d '' page_json; do
     found=1
-    printf 'Validating %s\n' "$page_json"
-    if ! validate_page_json_file "$page_json"; then
+    err_file="$(mktemp)"
+    printf 'Validating %s' "$page_json"
+    if validate_page_json_file "$page_json" 2>"$err_file"; then
+      printf ' - \033[32mOK\033[0m\n'
+    else
       failed=1
+      printf ' - \033[31mERROR\033[0m\n'
+      cat "$err_file" >&2
     fi
+    rm -f "$err_file"
   done < <(find "$OUTPUT_DIR" -type f -name 'page.json' -print0)
 
   [ "$found" -eq 1 ] || {
