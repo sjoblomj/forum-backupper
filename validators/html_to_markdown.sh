@@ -14,6 +14,7 @@ validate_html_to_markdown_files() {
 
   python3 - "$html_file" "$markdown_file" "$context" <<'PY'
 import html as html_lib
+from html.parser import HTMLParser
 import pathlib
 import re
 import subprocess
@@ -29,6 +30,19 @@ def fail(message: str) -> None:
 
 def normalize_whitespace(text: str) -> str:
     return re.sub(r"\s+", " ", text).strip()
+
+class UrlCollector(HTMLParser):
+    def __init__(self) -> None:
+        super().__init__()
+        self.image_urls: list[str] = []
+        self.link_urls: list[str] = []
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        attr_map = {name.lower(): value for name, value in attrs if value is not None}
+        if tag.lower() == "img" and attr_map.get("src"):
+            self.image_urls.append(html_lib.unescape(attr_map["src"]))
+        if tag.lower() == "a" and attr_map.get("href"):
+            self.link_urls.append(html_lib.unescape(attr_map["href"]))
 
 if normalize_whitespace(markdown_text) == "":
     fail("markdown is empty")
@@ -59,6 +73,24 @@ for segment in segments:
         preview = segment if len(segment) <= 120 else segment[:117] + "..."
         fail(f"markdown is missing HTML text segment in order: {preview!r}")
     cursor = position + len(segment)
+
+collector = UrlCollector()
+collector.feed(html_text)
+
+missing_image_urls = [image_url for image_url in collector.image_urls if image_url not in markdown_text]
+missing_link_urls = [link_url for link_url in collector.link_urls if link_url not in markdown_text]
+
+messages = []
+if missing_image_urls:
+    messages.append(
+        "markdown is missing image URLs: " + ", ".join(repr(url) for url in missing_image_urls)
+    )
+if missing_link_urls:
+    messages.append(
+        "markdown is missing link URLs: " + ", ".join(repr(url) for url in missing_link_urls)
+    )
+if messages:
+    fail("; ".join(messages))
 PY
 }
 
