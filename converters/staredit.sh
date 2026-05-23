@@ -857,8 +857,9 @@ thread_to_json() {
           }
 	          END { if (filename != "") print filename "\x01" url "\x01" hits "\x01" size }
 	        ' | while IFS=$'\x01' read -r fname furl fhits fsize; do
-            jq -n --arg fn "$fname" --arg u "$furl" --arg h "$fhits" --arg s "$fsize" --arg pid "$post_id" \
-              '{"filename_orig": $fn, "filename_disk": ($pid + "-" + $fn), "url": $u, "hits": ($h | tonumber), "size": $s}'
+	            filename_disk="$(asset_post_local_filename "$post_id" attachment "$furl" "$fname")"
+	            jq -n --arg fn "$fname" --arg fd "$filename_disk" --arg u "$furl" --arg h "$fhits" --arg s "$fsize" \
+	              '{"filename_orig": $fn, "filename_disk": $fd, "url": $u, "hits": ($h | tonumber), "size": $s}'
           done | jq -s '.')"
 
         content="$(printf '%s' "$content" | LC_ALL=C awk '/<b>Attachments:<\/b>/ { exit } { print }')"

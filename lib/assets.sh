@@ -1,0 +1,214 @@
+asset_short_hash() {
+  printf '%s' "$1" | python3 -c 'import hashlib, sys; print(hashlib.sha1(sys.stdin.buffer.read()).hexdigest()[:10])'
+}
+
+asset_url_basename() {
+  python3 - "$1" <<'PY'
+import os, sys, urllib.parse
+path = urllib.parse.urlparse(sys.argv[1]).path
+name = os.path.basename(urllib.parse.unquote(path))
+print(name or "asset")
+PY
+}
+
+asset_post_local_filename() {
+  local post_id="$1" kind="$2" url="$3" filename_hint="${4:-}" safe_filename
+  [ -n "$filename_hint" ] || filename_hint="$(asset_url_basename "$url")"
+  safe_filename="$(printf '%s' "$filename_hint" | sanitize_filepath)"
+  [ -n "$safe_filename" ] || safe_filename="asset"
+  printf '%s-%s-%s-%s\n' "$post_id" "$kind" "$(asset_short_hash "$url")" "$safe_filename"
+}
+
+asset_assets_relpath() {
+  python3 - "$1" <<'PY'
+import os, re, sys, urllib.parse
+parsed = urllib.parse.urlparse(sys.argv[1])
+
+def sanitize(segment: str) -> str:
+    segment = segment.replace("\r", "").replace("/", "-")
+    return re.sub(r'[<>:"\\|?*]', '_', segment)
+
+parts = [urllib.parse.unquote(p) for p in parsed.path.split('/') if p]
+if not parts:
+    parts = ["asset"]
+
+prefix = ["assets"]
+if parsed.netloc:
+    prefix.append(sanitize(parsed.netloc))
+
+dir_parts = [sanitize(part) for part in parts[:-1] if sanitize(part)]
+name = sanitize(parts[-1]) or "asset"
+stem, ext = os.path.splitext(name)
+query = re.sub(r'[^A-Za-z0-9._-]', '_', parsed.query).strip('_')
+if query:
+    name = f"{stem}_{query}{ext}"
+
+print('/'.join(prefix + dir_parts + [name]))
+PY
+}
+
+asset_resolve_url() {
+  local url="$1" base="${BASE_URL%/}"
+  case "$url" in
+    https://*|http://*) printf '%s\n' "$url" ;;
+    /*) printf '%s%s\n' "$base" "$url" ;;
+    *) printf '%s/%s\n' "$base" "$url" ;;
+  esac
+}
+
+asset_file_looks_like_image() {
+  python3 - "$1" <<'PY'
+import sys
+path = sys.argv[1]
+data = open(path, 'rb').read(4096)
+text = data.decode('utf-8', 'ignore').lstrip('\ufeff\r\n\t ').lower()
+
+looks_like = (
+    data.startswith(b'\x89PNG\r\n\x1a\n')
+    or data.startswith(b'\xff\xd8\xff')
+    or data.startswith((b'GIF87a', b'GIF89a'))
+    or (len(data) >= 12 and data[:4] == b'RIFF' and data[8:12] == b'WEBP')
+    or data.startswith(b'BM')
+    or data.startswith(b'\x00\x00\x01\x00')
+    or data.startswith((b'II*\x00', b'MM\x00*'))
+    or '<svg' in text[:512]
+)
+raise SystemExit(0 if looks_like else 1)
+PY
+}
+
+asset_warn() {
+  printf 'Warning: %s\n' "$*" >&2
+}
+
+asset_download_if_missing() {
+  local source_url="$1" destination_path="$2" expects_image="$3" tmp_file err_file meta http_code
+
+  [ -f "$destination_path" ] && return 0
+
+  ensure_dir "$(dirname "$destination_path")"
+  tmp_file="$(mktemp)"
+  err_file="$(mktemp)"
+  if ! meta="$(curl -sS -L -o "$tmp_file" -w '%{http_code}|%{content_type}' "$source_url" 2>"$err_file")"; then
+    asset_warn "failed to download $source_url: $(cat "$err_file")"
+    rm -f "$tmp_file" "$err_file"
+    return 0
+  fi
+  rm -f "$err_file"
+
+  http_code="${meta%%|*}"
+  case "$http_code" in
+    2??) ;;
+    *)
+      asset_warn "asset unavailable at $source_url (HTTP $http_code)"
+      rm -f "$tmp_file"
+      return 0
+    ;;
+  esac
+
+  if [ "$expects_image" = "1" ] && ! asset_file_looks_like_image "$tmp_file"; then
+    asset_warn "asset at $source_url did not look like image data"
+    rm -f "$tmp_file"
+    return 0
+  fi
+
+  mv "$tmp_file" "$destination_path"
+  printf 'Downloaded %s\n' "$destination_path"
+}
+
+sync_assets_page_json_file() {
+  local json_file="$1" page_dir rows_file row post_id kind raw_url filename_orig filename_disk storage expects_image
+  local target_name target_path resolved_url relpath
+
+  [ -f "$json_file" ] || {
+    echo "Page JSON not found: $json_file" >&2
+    return 1
+  }
+
+  printf 'Syncing assets %s\n' "$json_file"
+  page_dir="$(dirname "$json_file")"
+  rows_file="$(mktemp)"
+
+  if ! jq -c '
+    .posts[] as $post
+    | (if ($post.author.avatar_url // "") != "" then
+         {post_id:$post.post.id, kind:"avatar", url:$post.author.avatar_url, filename_orig:"", filename_disk:"", storage:"assets", expects_image:1}
+       else empty end),
+      ($post.content.images[]? | {post_id:$post.post.id, kind:"image", url:., filename_orig:"", filename_disk:"", storage:(if startswith("/") then "assets" else "post" end), expects_image:1}),
+      ($post.content.attachments[]? | {post_id:$post.post.id, kind:"attachment", url:.url, filename_orig:(.filename_orig // ""), filename_disk:(.filename_disk // ""), storage:"post", expects_image:0})
+  ' "$json_file" > "$rows_file"; then
+    rm -f "$rows_file"
+    echo "Invalid page JSON: $json_file" >&2
+    return 1
+  fi
+
+  while IFS= read -r row; do
+    [ -n "$row" ] || continue
+    post_id="$(printf '%s' "$row" | jq -r '.post_id')"
+    kind="$(printf '%s' "$row" | jq -r '.kind')"
+    raw_url="$(printf '%s' "$row" | jq -r '.url')"
+    filename_orig="$(printf '%s' "$row" | jq -r '.filename_orig')"
+    filename_disk="$(printf '%s' "$row" | jq -r '.filename_disk')"
+    storage="$(printf '%s' "$row" | jq -r '.storage')"
+    expects_image="$(printf '%s' "$row" | jq -r '.expects_image')"
+
+    case "$storage" in
+      post)
+        if [ "$kind" = "attachment" ] && [ -n "$filename_disk" ]; then
+          target_name="$filename_disk"
+        else
+          target_name="$(asset_post_local_filename "$post_id" "$kind" "$raw_url" "$filename_orig")"
+        fi
+        target_path="$page_dir/$target_name"
+      ;;
+      assets)
+        relpath="$(asset_assets_relpath "$raw_url")"
+        target_path="$OUTPUT_DIR/$relpath"
+      ;;
+      *)
+        asset_warn "unknown asset storage type '$storage' for $json_file post $post_id"
+        continue
+      ;;
+    esac
+
+    resolved_url="$(asset_resolve_url "$raw_url")"
+    asset_download_if_missing "$resolved_url" "$target_path" "$expects_image"
+  done < "$rows_file"
+
+  rm -f "$rows_file"
+}
+
+sync_assets_page_dir() {
+  sync_assets_page_json_file "$1/page.json"
+}
+
+validate_and_queue_assets_page_dir() {
+  local page_dir="$1"
+  validate_page_dir "$page_dir"
+  worklist_add_page_dir "$page_dir"
+}
+
+run_sync_assets_mode() {
+  local page_json found failed
+
+  [ -d "$OUTPUT_DIR" ] || {
+    echo "Output dir not found: $OUTPUT_DIR" >&2
+    exit 1
+  }
+
+  found=0
+  failed=0
+  while IFS= read -r -d '' page_json; do
+    found=1
+    if ! sync_assets_page_json_file "$page_json"; then
+      failed=1
+    fi
+  done < <(find "$OUTPUT_DIR" -type f -name 'page.json' -print0)
+
+  [ "$found" -eq 1 ] || {
+    echo "No page.json files found under $OUTPUT_DIR" >&2
+    exit 1
+  }
+
+  [ "$failed" -eq 0 ] || exit 1
+}

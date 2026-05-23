@@ -208,41 +208,4 @@ fetch_and_store_thread_page() {
     mv "$tmp_page_file" "$page_file"
     worklist_add_page_dir "$page_dir"
   fi
-
-  attachments="$(echo "$thread_html" | parse_attachments)"
-  missing_att_count="$(count_missing_attachments "$page_dir" "$attachments")"
-  download_missing_attachments "$page_dir" "$attachments" "$missing_att_count"
-}
-
-count_missing_attachments() {
-  page_dir="$1"
-  attachments="$2"
-
-  count=0
-  while IFS='|' read -r att_url filename; do
-    [ -z "$att_url" ] && continue
-    [ -f "$page_dir/$filename" ] && continue
-    count=$((count + 1))
-  done <<EOF
-$attachments
-EOF
-  echo "$count"
-}
-
-download_missing_attachments() {
-  page_dir="$1"
-  attachments="$2"
-  missing_att_count="$3"
-
-  att_idx=0
-  while IFS='|' read -r att_url filename; do
-    [ -z "$att_url" ] && continue
-    [ -f "$page_dir/$filename" ] && continue
-    att_idx=$((att_idx + 1))
-    is_last_att=0; [ "$att_idx" -eq "$missing_att_count" ] && is_last_att=1
-    log_tree_line 3 "$is_last_att" "Downloading attachment ${CLR_WHITE}${filename}${CLR_RESET}"
-    curl -sL "$att_url" -o "$page_dir/$filename"
-  done <<EOF
-$attachments
-EOF
 }

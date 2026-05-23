@@ -8,7 +8,7 @@ A Bash tool for incrementally backing up forum boards. It crawls a forum board-b
 
 The tool is made up of three layers:
 
-- **`run.sh`** — entry point; loads a config file and runs either sync or conversion
+- **`run.sh`** — entry point; loads a config file and runs sync, conversion, validation, or asset syncing
 - **`lib/*.sh`** — forum-agnostic shared shell libraries for syncing, processing, worklists, and common helpers
 - **`adapters/<name>.sh`** — forum-specific HTML parsing, URL construction and HTML→JSON conversion
 
@@ -55,7 +55,7 @@ Note that `max_page_seen` is not necessarily the current live page count of the 
 ## Usage
 
 ```sh
-./run.sh [--sync|--convert] [--verbose] <config-file>
+./run.sh [--sync|--convert|--validate|--sync-assets] [--verbose] <config-file>
 ```
 
 Modes:
@@ -63,6 +63,7 @@ Modes:
 - `--sync` — sync/download the forum specified in the config file; this is the default mode
 - `--convert` — do not fetch anything; walk `OUTPUT_DIR`, convert each `page.html` into a sibling `page.json`, and overwrite any existing `page.json`
 - `--validate` — walk `OUTPUT_DIR`, validate each `page.json` post's `.content.markdown` against the adapter-prepared HTML derived from `.content.orig`
+- `--sync-assets` — walk `OUTPUT_DIR`, download any missing assets referenced by `page.json` (attachments, content images, avatars, and other relative image assets)
 
 Examples:
 
@@ -72,11 +73,14 @@ Examples:
 ./run.sh --verbose configs/staredit.conf
 ./run.sh --convert configs/staredit.conf
 ./run.sh --validate configs/staredit.conf
+./run.sh --sync-assets configs/staredit.conf
 ```
 
 `--verbose` additionally prints a line listing skipped (unchanged) threads on each board page.
 
 `--convert` uses the loaded adapter's `thread_to_json` function and expects the existing backup layout created by sync mode.
+
+`--sync-assets` downloads missing assets from `page.json`, stores post-local assets with collision-safe names, and stores forum-relative assets beneath `OUTPUT_DIR/assets` while preserving directory structure.
 
 `--validate` checks that each post's generated Markdown is non-empty, does not still contain HTML tags, and still contains the prepared HTML text content in order.
 
@@ -113,8 +117,6 @@ An adapter is a shell script placed in `adapters/<name>.sh`. It must implement t
 | `get_thread_page_url`      | `thread_id`, `page` | URL of that thread page                      |
 | `get_thread_title`         | `html`, `thread_id` | Thread title                                 |
 | `parse_thread_total_pages` | *(stdin: HTML)*     | Total number of pages in the thread          |
-| `parse_attachments`        | *(stdin: HTML)*     | Lines of `url\|filename`                     |
-
 To support `--convert`, the adapter must also implement:
 
 | Function         | Arguments           | Returns                                      |

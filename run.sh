@@ -7,14 +7,15 @@ MODE="sync"
 CONF=""
 
 usage() {
-  echo "Usage: $0 [--sync|--convert|--validate] [--verbose] <config-file>"
+  echo "Usage: $0 [--sync|--convert|--validate|--sync-assets] [--verbose] <config-file>"
   echo
   echo "Options:"
-  echo "  -h, --help  Show this help message and exit"
-  echo "  --sync      Sync/download the forum (default mode)"
-  echo "  --convert   Convert existing page.html files into page.json"
-  echo "  --validate  Validates that page.json is correct"
-  echo "  --verbose   Enable verbose output"
+  echo "  -h, --help     Show this help message and exit"
+  echo "  --sync         Sync/download the forum (default mode)"
+  echo "  --convert      Convert existing page.html files into page.json"
+  echo "  --validate     Validates that page.json is correct"
+  echo "  --sync-assets  Download missing assets referenced by page.json"
+  echo "  --verbose      Enable verbose output"
 }
 
 for arg in "$@"; do
@@ -26,6 +27,7 @@ for arg in "$@"; do
     --sync) MODE="sync" ;;
     --convert) MODE="convert" ;;
     --validate) MODE="validate" ;;
+    --sync-assets) MODE="sync-assets" ;;
     --verbose) VERBOSE=true ;;
     *) CONF="$arg" ;;
   esac
@@ -49,6 +51,7 @@ case "$MODE" in
     source "./lib/process.sh"
     source "./validators/html_to_markdown.sh"
     [ -f "./validators/$ADAPTER.sh" ] && source "./validators/$ADAPTER.sh"
+    source "./lib/assets.sh"
     source "./lib/sync.sh"
     source "./converters/$ADAPTER.sh"
 
@@ -56,7 +59,8 @@ case "$MODE" in
     trap 'worklist_cleanup' EXIT
     run_sync_mode
     worklist_for_each_page_dir process_page_dir
-    worklist_for_each_page_dir validate_page_dir
+    worklist_for_each_page_dir validate_and_queue_assets_page_dir
+    worklist_for_each_page_dir sync_assets_page_dir
     worklist_cleanup
     trap - EXIT
   ;;
@@ -66,6 +70,7 @@ case "$MODE" in
     source "./lib/process.sh"
     source "./validators/html_to_markdown.sh"
     [ -f "./validators/$ADAPTER.sh" ] && source "./validators/$ADAPTER.sh"
+    source "./lib/assets.sh"
     source "./converters/$ADAPTER.sh"
 
     worklist_init
@@ -80,5 +85,10 @@ case "$MODE" in
     source "./validators/html_to_markdown.sh"
     [ -f "./validators/$ADAPTER.sh" ] && source "./validators/$ADAPTER.sh"
     run_validate_mode
+  ;;
+  sync-assets)
+    source "./lib/common.sh"
+    source "./lib/assets.sh"
+    run_sync_assets_mode
   ;;
 esac
