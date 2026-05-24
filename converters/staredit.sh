@@ -518,6 +518,21 @@ staredit_expand_collapse_boxes() {
           exit
         }
 
+        collapse_block = substr(text, start, collapse_end - start + 1)
+        rel_nested_content = index(collapse_block, "<div class=\"collapse_content\"")
+        if (rel_nested_content) {
+          content_start = start + rel_nested_content - 1
+          content_end = find_matching_div(text, content_start)
+          if (!content_end) {
+            printf "%s", substr(text, start)
+            exit
+          }
+
+          printf "%s", render_collapse_box(substr(text, start, content_start - start), substr(text, content_start, content_end - content_start + 1))
+          pos = collapse_end + 1
+          continue
+        }
+
         after_collapse = collapse_end + 1
         rel_content = index(substr(text, after_collapse), "<div class=\"collapse_content\"")
         if (!rel_content) {
@@ -540,7 +555,7 @@ staredit_expand_collapse_boxes() {
           exit
         }
 
-        printf "%s", render_collapse_box(substr(text, start, collapse_end - start + 1), substr(text, content_start, content_end - content_start + 1))
+        printf "%s", render_collapse_box(collapse_block, substr(text, content_start, content_end - content_start + 1))
         pos = content_end + 1
       }
 
@@ -582,23 +597,16 @@ staredit_expand_collapse_boxes() {
       title = inner_div_html(title_block)
       gsub(/<[^>]+>/, "", title)
       gsub(/^[[:space:]]+|[[:space:]]+$/, "", title)
+      if (title == "Collapse Box") title = ""
 
       content = inner_div_html(content_block)
       sub(/^[[:space:]]*<br[[:space:]]*\/?>/, "", content)
       gsub(/[[:space:]]+$/, "", content)
 
-      if (content ~ /<div class="code">/ || content ~ /<div class="quote_box">/) {
-        out = ""
-        if (title != "") out = out "<p><strong>" title "</strong></p>"
-        if (content != "") out = out content
-        return out
-      }
-
-      out = "<div class=\"code\">"
-      if (title != "") out = out title
-      if (title != "" && content != "") out = out "<br />"
+      out = ""
+      if (title != "") out = out "<h3>" title "</h3>"
       if (content != "") out = out content
-      return out "</div>"
+      return out
     }
   '
 }
@@ -873,6 +881,7 @@ thread_to_json() {
           | staredit_expand_trigger_boxes \
           | staredit_expand_collapse_boxes \
           | staredit_normalize_quote_names \
+          | sed "s|<div class=\"progress_wrap\"><span class=\"progress_text\">Progress: \([0-9]*\)%</span><br><div class=\"progress_fill\" style=\"width:[0-9]*%\"></div></div>|Progress: \1%|g" \
           | sed "s|<span style='[^']*'>||g" \
           | sed "s|</span>||g" \
           | sed 's/ class="image_clickable"//g' \
@@ -881,7 +890,7 @@ thread_to_json() {
           | sed 's|<div class="quote_name">Quote from <a [^>]*>\([^<]*\)</a></div>|<div class="quote_name">Quote from \1</div>|g' \
           | sed 's|<div class="quote_titleBox"><div class="quote_title"><div class="quote_nameBox"><div class="quote_name">Quote from \([^<]*\)</div></div></div></div>|<p><em>Quote from \1</em></p>|g' \
           | sed 's|<div class="quote_titleBox"><div class="quote_title"><div class="quote_nameBox"><div class="quote_name">Quote</div></div></div></div>|<p><em>Quote</em></p>|g' \
-          | sed 's|<iframe class=\"youtube-player\" type=\"text/html\" width=\"[0-9]*\" height=\"[0-9]*\" src=\"\([^"]*\)\" frameborder=\"[0-9]*\"></iframe>|<a href="\1">YouTube</a>|g' \
+          | sed 's|<iframe class=\"youtube-player\" type=\"text/html\" width=\"[0-9]*\" height=\"[0-9]*\" src=\"https*\:\/\/www.youtube.com/embed/\([^"]*\)\" frameborder=\"[0-9]*\"></iframe>|<a href="https://www.youtube.com/watch?v=\1">YouTube</a>|g' \
           | sed 's|\([^>]\)<u>\([^<]*\)</u>\([^<]\)|\1<b>\2</b>\3|g' \
           | sed 's|<b><i><u>\([^<]*\)</u></i></b>|<i><b>\1</b></i>|g' \
           | sed 's|<u><i><b>\([^<]*\)</b></i></u>|<i><b>\1</b></i>|g' \
