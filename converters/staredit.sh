@@ -103,7 +103,6 @@ staredit_pre_markdown_fixes() {
     231176)
       sed -e "s|<span style='color:#222222'>\.</span><br /><div class=\"encase\"><div style='margin-left:auto;margin-right:auto; text-align:center;'><img src=\"http://i274.photobucket.com/albums/jj243/FlashBeer/SC/TS_banner_alpha.jpg\" style=\"max-width:500px; max-height:500px;\" onclick=\"javascript:show_image(268288045)\" id=\"image_clickable_268288045\" class=\"image_clickable\"></div><br /><div style='margin-left:auto;margin-right:auto; text-align:center;'><span style='color:#DFA51C'><span style='font-size:16px'>It[^s]*s Never Too Late</span></span></div><br /><br /></div><br /><br /><span style='color:#DFA51C'><u><b>So what the hell happened?</b></u><br /><span style='font-size:6px'>[^<]*</span></span>|<img src=\"http://i274.photobucket.com/albums/jj243/FlashBeer/SC/TS_banner_alpha.jpg\" /><h1>It's Never Too Late</h1><h2>So what the hell happened?</h2>|" \
           -e "s|Temple Siege has been losing popularity among many[^ ]* players require more,|Temple Siege has been losing popularity among many - players require more,|" \
-          -e "s|<div style='margin-left:auto;margin-right:auto; text-align:center;'><div class=\"collapse\" style=\"cursor:pointer;\" onclick=\"javascript:showhidext('col_box_556859803')\">The Shots<span class=\"right rightenend\"><img class=\"col_icon_small\" id=\"col_icon_col_box_556859803\" src='http://www.staredit.net/skins/1/images/expand.png'></span></div><div class=\"collapse_content\" name=\"col_hidden\" style=\"display:none;\" id=\"col_box_556859803\">|<h2>The Shots</h2>|" \
           -e "s|<img src=\"http://i274.photobucket.com/albums/jj243/FlashBeer/SC/Rine1.jpg\" style=\"max-width:500px; max-height:500px;\" onclick=\"javascript:show_image(239550417)\" id=\"image_clickable_239550417\" class=\"image_clickable\"> <img src=\"http://i274.photobucket.com/albums/jj243/FlashBeer/SC/Sin1.jpg\" style=\"max-width:500px; max-height:500px;\" onclick=\"javascript:show_image(295830634)\" id=\"image_clickable_295830634\" class=\"image_clickable\"><br />Assault with Grenade Launcher <sub><span style='color:#222222'><span style='font-size:6px'>. . . . . . . . . . . . . . . . .</span></span></sub> Assassin using Evasion <sub><span style='color:#222222'><span style='font-size:6px'> . . . . . . .</span></span></sub>|<img src=\"http://i274.photobucket.com/albums/jj243/FlashBeer/SC/Rine1.jpg\" /><br />Assault with Grenade Launcher<br /><br /><img src=\"http://i274.photobucket.com/albums/jj243/FlashBeer/SC/Sin1.jpg\" /><br />Assassin using Evasion<br />|" \
           -e "s|<img src=\"http://i274.photobucket.com/albums/jj243/FlashBeer/SC/war1.jpg\" style=\"max-width:500px; max-height:500px;\" onclick=\"javascript:show_image(532856623)\" id=\"image_clickable_532856623\" class=\"image_clickable\"> <img src=\"http://i274.photobucket.com/albums/jj243/FlashBeer/SC/war2.jpg\" style=\"max-width:500px; max-height:500px;\" onclick=\"javascript:show_image(849351436)\" id=\"image_clickable_849351436\" class=\"image_clickable\"><br />Warrior L1b and L1c|<img src=\"http://i274.photobucket.com/albums/jj243/FlashBeer/SC/war1.jpg\" /><br />Warrior L1b<br /><br /><img src=\"http://i274.photobucket.com/albums/jj243/FlashBeer/SC/war2.jpg\" /><br />Warrior L1c<br />|" \
           -e "s|<img src=\"http://i274.photobucket.com/albums/jj243/FlashBeer/SC/Lm1.jpg\" style=\"max-width:500px; max-height:500px;\" onclick=\"javascript:show_image(404837150)\" id=\"image_clickable_404837150\" class=\"image_clickable\"> <img src=\"http://i274.photobucket.com/albums/jj243/FlashBeer/SC/MechL4.jpg\" style=\"max-width:500px; max-height:500px;\" onclick=\"javascript:show_image(209399585)\" id=\"image_clickable_209399585\" class=\"image_clickable\"><br />Light Mage&#039;s new Energy Surge <sub><span style='color:#222222'><span style='font-size:6px'>. . . . . . . . . . . . . . . . . .</span></span></sub> Mech Goliath Form L4 <sub><span style='color:#222222'><span style='font-size:6px'> . . . . . . . .</span></span></sub>|<img src=\"http://i274.photobucket.com/albums/jj243/FlashBeer/SC/Lm1.jpg\" /><br />Light Mage's new Energy Surge<br /><br /><img src=\"http://i274.photobucket.com/albums/jj243/FlashBeer/SC/MechL4.jpg\" /><br />Mech Goliath Form L4<br />|" \
@@ -115,7 +114,7 @@ staredit_pre_markdown_fixes() {
           -e "s|<img src=\"http://i274.photobucket.com/albums/jj243/FlashBeer/SC/Mut1.jpg\" style=\"max-width:500px; max-height:500px;\" onclick=\"javascript:show_image(306794730)\" id=\"image_clickable_306794730\" class=\"image_clickable\"><br />Mutant sprinting with Adrenaline Rush|<img src=\"http://i274.photobucket.com/albums/jj243/FlashBeer/SC/Mut1.jpg\" /><br />Mutant sprinting with Adrenaline Rush<br />|" \
           -e "s|<img src=\"http://i274.photobucket.com/albums/jj243/FlashBeer/SC/info.jpg\" style=\"max-width:500px; max-height:500px;\" onclick=\"javascript:show_image(293702446)\" id=\"image_clickable_293702446\" class=\"image_clickable\"><br />Press the \[ESC\] key during the start to display info|<img src=\"http://i274.photobucket.com/albums/jj243/FlashBeer/SC/info.jpg\" /><br />Press the [ESC] key during the start to display info<br />|" \
           -e "s|<img src=\"http://i274.photobucket.com/albums/jj243/FlashBeer/SC/spell_list.jpg\" style=\"max-width:500px; max-height:500px;\" onclick=\"javascript:show_image(708031771)\" id=\"image_clickable_708031771\" class=\"image_clickable\"><br />Press \[ESC\] during the game to display the spell list|<img src=\"http://i274.photobucket.com/albums/jj243/FlashBeer/SC/spell_list.jpg\" /><br />Press [ESC] during the game to display the spell list<br />|" \
-          -e "s|</div></div><br /><div class=\"encase\"><br /><span style='color:#DFA51C'><u><b>The Changes</b></u><br /><span style='font-size:6px'>[^<]*</span></span><br />|<h2>The Changes</h2>|" \
+          -e "s|</div></div><br /><div class=\"encase\"><br /><span style='color:#DFA51C'><u><b>The Changes</b></u><br /><span style='font-size:6px'>[^<]*</span></span><br />|</div></div><h2>The Changes</h2>|" \
           -e "s|</div><div class=\"encase\"><br /><span style='color:#DFA51C'><b><u>Assault</u>:</b></span>|<h3>Assault</h3>|" \
           -e "s|</div><div class=\"encase\"><br /><span style='color:#DFA51C'><b><u>Volt</u>:</b></span>|<h3>Volt</h3>|" \
           -e "s|</div><div class=\"encase\"><br /><span style='color:#DFA51C'><b><u>Warrior</u>:</b></span>|<h3>Warrior</h3>|" \
@@ -166,6 +165,141 @@ staredit_pre_markdown_fixes() {
           -e "s|</span></span>\[/collapse\]<br />|</ol>\n|g" \
           -e "s|<u>Passive spells:</u>|</ol>\n\n<h4>Passive spells</h4>\n<ol>|g" \
       | perl -0pe 's{(?:</span>)?<br /><span style='\''color:#0099ff'\''>\s*\(([0-9]+)\)\s*([^<]*?)\s*:\s*</span><span style='\''color:#00cc66'\''>\s*(.*?)(?=</span>(?:</span>)?(?:\[/collapse\])?<br />)}{\n<li><b>$2</b>: $3</li>}gs'
+    ;;
+    303099)
+      sed -e "s|<div class=\"encase\"><span style='color:#CE091D'><span style='font-size:22px'><span style='font-family:Impact'><div style='margin-left:auto;margin-right:auto; text-align:center;'>O L I G A R C H Y</div></span></span></span></div><br /><br />|<h1>O L I G A R C H Y</h1>|" \
+          -e "s|<div class=\"encase\"><div style='margin-left:auto;margin-right:auto; text-align:center;'><span style='font-size:14px'><span style='font-family:Times'>Size : 128 x 192<br />Players: 6<br />Terrain : Jungle<br />EUD: No</span></div></span></div><br /><br /><div class=\"encase\"><div style='margin-left:auto;margin-right:auto; text-align:center;'><span style='font-family:Times'>|Size : 128 x 192<br />Players: 6<br />Terrain : Jungle<br />EUD: No<br /><br />|" \
+          -e "s|</span></div></div><br /><br /><div class=\"encase\"><div style='margin-left:auto;margin-right:auto; text-align:center;'><span style='color:#CE091D'><span style='font-family:Impact'><span style='font-size:18px'>GAMEPLAY</span></span></span></div><br /></div><br /><br /><div class=\"encase\"><br /><div style='margin-left:auto;margin-right:auto; text-align:center;'><b><span style='color:#86EE59'><span style='font-family:Geneva'><span style='font-size:14px'>INVESTMENT</span></span></span></b></div><br /><span style='font-family:Times'>|<h2>GAMEPLAY</h2>\n<h3>INVESTMENT</h3>\n|" \
+          -e "s|</span><br /><br /><br /><div style='margin-left:auto;margin-right:auto; text-align:center;'><img src=\"http://img192.imageshack.us/img192/9985/scscrnshot080411181603t.png\" style=\"max-width:500px; max-height:500px;\" onclick=\"javascript:show_image(560722899)\" id=\"image_clickable_560722899\" class=\"image_clickable\"><img src=\"http://img7.imageshack.us/img7/9594/scscrnshot080411181618t.png\" style=\"max-width:500px; max-height:500px;\" onclick=\"javascript:show_image(892696959)\" id=\"image_clickable_892696959\" class=\"image_clickable\"></div><div style='margin-left:auto;margin-right:auto; text-align:center;'><img src=\"http://img405.imageshack.us/img405/1127/scscrnshot080411182319t.png\" style=\"max-width:500px; max-height:500px;\" onclick=\"javascript:show_image(681922090)\" id=\"image_clickable_681922090\" class=\"image_clickable\"></div><br /></div><br /><div class=\"encase\"><br /><div style='margin-left:auto;margin-right:auto; text-align:center;'><b><span style='color:#86EE59'><span style='font-family:Geneva'><span style='font-size:14px'>DRILLING FOR OIL</span></span></span></b></div><br /><span style='font-family:Times'>|<br /><br /><img src=\"http://img192.imageshack.us/img192/9985/scscrnshot080411181603t.png\" /><br /><br /><img src=\"http://img7.imageshack.us/img7/9594/scscrnshot080411181618t.png\" /><br /><br /><img src=\"http://img405.imageshack.us/img405/1127/scscrnshot080411182319t.png\" /><br /><br /><h3>DRILLING FOR OIL</h3>\n|" \
+          -e "s|</span><br /><div style='margin-left:auto;margin-right:auto; text-align:center;'><br /><br /><img src=\"http://img16.imageshack.us/img16/2145/scscrnshot080411182013t.png\" style=\"max-width:500px; max-height:500px;\" onclick=\"javascript:show_image(512507442)\" id=\"image_clickable_512507442\" class=\"image_clickable\"><img src=\"http://img3.imageshack.us/img3/9469/scscrnshot080411182657t.png\" style=\"max-width:500px; max-height:500px;\" onclick=\"javascript:show_image(243680014)\" id=\"image_clickable_243680014\" class=\"image_clickable\"><img src=\"http://img96.imageshack.us/img96/3112/scscrnshot080411181811t.png\" style=\"max-width:500px; max-height:500px;\" onclick=\"javascript:show_image(541736962)\" id=\"image_clickable_541736962\" class=\"image_clickable\"></div><br /></div><br /><div class=\"encase\"><br /><div style='margin-left:auto;margin-right:auto; text-align:center;'><b><span style='color:#86EE59'><span style='font-family:Geneva'><span style='font-size:14px'>EVENTS</span></span></span></b></div><br /><span style='font-family:Times'>|<br /><br /><img src=\"http://img16.imageshack.us/img16/2145/scscrnshot080411182013t.png\" /><br /><br /><img src=\"http://img3.imageshack.us/img3/9469/scscrnshot080411182657t.png\" /><br /><br /><img src=\"http://img96.imageshack.us/img96/3112/scscrnshot080411181811t.png\" /><br /><br /><h3>EVENTS</h3>\n|" \
+          -e "s|</span><br /><br /><br /><div style='margin-left:auto;margin-right:auto; text-align:center;'><img src=\"http://img84.imageshack.us/img84/3888/scscrnshot080411181624t.png\" style=\"max-width:500px; max-height:500px;\" onclick=\"javascript:show_image(631750828)\" id=\"image_clickable_631750828\" class=\"image_clickable\"><img src=\"http://img94.imageshack.us/img94/7397/scscrnshot080411182332t.png\" style=\"max-width:500px; max-height:500px;\" onclick=\"javascript:show_image(829541390)\" id=\"image_clickable_829541390\" class=\"image_clickable\"><img src=\"http://img27.imageshack.us/img27/473/scscrnshot080411182618t.png\" style=\"max-width:500px; max-height:500px;\" onclick=\"javascript:show_image(122785152)\" id=\"image_clickable_122785152\" class=\"image_clickable\"></div><br /></div><br /><br /><div class=\"encase\"><br /><div style='margin-left:auto;margin-right:auto; text-align:center;'><span style='color:#CE091D'><span style='font-family:Impact'><span style='font-size:18px'>FINAL NOTES</span></span></span></div><br /><span style='font-family:Times'>|<br /><br /><img src=\"http://img84.imageshack.us/img84/3888/scscrnshot080411181624t.png\" /><br /><br /><img src=\"http://img94.imageshack.us/img94/7397/scscrnshot080411182332t.png\" /><br /><br /><img src=\"http://img27.imageshack.us/img27/473/scscrnshot080411182618t.png\" /><br /><br /><h3>FINAL NOTES</h3>\n|" \
+          -e "s|</span><br /></div><br /><br /><div class=\"encase\"><br /><div style='margin-left:auto;margin-right:auto; text-align:center;'><span style='font-family:Impact'><span style='font-size:18px'><span style='color:#CE091D'>DOWNLOAD</span></span></span></div><br /><span style='font-size:14px'><span style='font-family:Times'>Can now be hosted openly on BNET, spread this map as u like, hopefully it becomes popular.<br /><br />EDIT: New version is now attached</span></span><br /><br /></div>|<h3>DOWNLOAD</h3>Can now be hosted openly on BNET, spread this map as u like, hopefully it becomes popular.<br /><br />EDIT: New version is now attached|"
+    ;;
+    314753)
+      sed -e "s|’|'|g" \
+          -e "s|<span style='color:#00cc66'><u>\([^<]*\)</u></span>|<b>\1</b>|g" \
+          -e "s|<span style='color:#00cc66'>\([^:]*\):</span>|<b>\1:</b>|g" \
+          -e "s|<span style='color:#0099ff'>\([^:]*\):</span><span style='color:#00cc66'>|<b>\1:</b>|g" \
+          -e "s|<span style='color:#0099ff'>\([^<]*\)</span>|<b>\1</b>|g" \
+          -e "s|<div class=\"encase\"><br /><span style='font-size:22px'>\([^<]*\)</span><br /></div><br />|<h2>\1</h2>\n|g" \
+          -e "s|<div class=\"encase\"><br />||g" \
+          -e "s|</div>$||" \
+          -e "s|\[collapse \([^]]*\)\]<br /><img src=\"\([^\"]*\)\"[^>]*><br /><br /><span style='font-size:12px'><u>Active spells:</u>|<h3>\1</h3>\n<img src=\"\2\" />\n<h4>Active spells</h4>\n<ol>|g" \
+          -e "s|</span></span>\[/collapse\]<br />|</span>\n</ol>\n|g" \
+          -e "s|</span>\[/collapse\]<br />|</ol>\n|g" \
+          -e "s|</span></span>\[/collapse\]$|</span>\n</ol>|" \
+          -e "s|</span>\[/collapse\]$|</ol>|" \
+          -e "s|<u>Passive spells:</u>|</ol>\n\n<h4>Passive spells</h4>\n<ol>|g" \
+      | perl -0pe 's{<ol>(.*?)</ol>}{my $block=$1; $block =~ s{<span style='\''color:#0099ff'\''>\s*\([0-9]+\)\s*([^<]*?)\s*:\s*</span><span style='\''color:#00cc66'\''>\s*}{\n__SPELL__$1__SEP__}g; $block =~ s{<b>\s*\([0-9]+\)\s*([^<:]*?)\s*:\s*</b>\s*(?:<span style='\''color:#00cc66'\''>)?\s*}{\n__SPELL__$1__SEP__}g; my @parts = split(/\n__SPELL__/, $block); shift @parts; if (@parts) { my @items; for my $part (@parts) { my ($name,$rest)=split(/__SEP__/, $part, 2); $name //= q{}; $rest //= q{}; my @bullets = $rest =~ /(?:<br \/>|^)»\s*(.*?)(?=<br \/>|$)/g; $rest =~ s{(?:<br />|^)»\s*.*?(?=<br />|$)}{}g; $rest =~ s{</span>}{}g; $rest =~ s{(?:<br />)+$}{}g; $name =~ s/^\s+|\s+$//g; $rest =~ s/^\s+|\s+$//g; my $extra = @bullets ? "<ul>" . join("", map { "<li>$_</li>" } @bullets) . "</ul>" : q{}; push @items, "<li><b>$name</b>: $rest$extra</li>"; } "<ol>\n" . join("\n", @items) . "\n</ol>" } else { $block =~ s{(?:<br />)?((?:»\s*.*?(?=<br />|$))(?:<br />»\s*.*?(?=<br />|$))*)}{my @items=$1 =~ /»\s*(.*?)(?=<br \/>|$)/g; @items ? "<ul>" . join("", map { "<li>$_</li>" } @items) . "</ul>" : $1}gse; "<ol>$block</ol>" }}gse; s{(?:<br />)?((?:»\s*.*?(?=<br />|$))(?:<br />»\s*.*?(?=<br />|$))*)}{my @items=$1 =~ /»\s*(.*?)(?=<br \/>|$)/g; @items ? "<ul>" . join("", map { "<li>$_</li>" } @items) . "</ul>" : $1}gse'
+    ;;
+    328841)
+      sed -e "s|<br />\([^<]*\)<br /><div class=\"collapse\"|<h3>\1</h3><div class=\"collapse\"|g" \
+          -e "s|<u><b>Meltdown (2):</b></u>|<h4>Meltdown (2):</h4>|" \
+          -e "s|<u><b>Kill All Buildings (3):</b></u>|<h4>Kill All Buildings (3):</h4>|" \
+          -e "s|<b><u>Burn 25&#37; Mice Money (1)</u></b>|<h4>Burn 25% Mice Money (1)</h4>|g" \
+          -e "s|<b><u>Burn Base Minerals (2)</u></b>|<h4>Burn Base Minerals (2)</h4>|g" \
+          -e "s|<b><u>\([^<]*\)</u></b>|<h2>\1</h2>|g" \
+          -e "s|<div class=\"encase\">||g" \
+          -e "s|</div></div><br /><br />|</div><br /><br />|g" \
+          -e "s|<b><u><span style='color:#CE091D'>TIP:</span></u></b>|<b>TIP:</b>|g"
+    ;;
+    330429)
+      sed -e "s|<div style='margin-left:auto;margin-right:auto; text-align:center;'><span style='font-size:15px'><span style='color:#[a-fA-F0-9]*'><b>\([^<]*\)</b></span> :: <span style='color:#333399'>\([^<]*\)</span></span>|<h3>\1 - \2</h3>|g" \
+          -e "s|<u><b>\([0-9.]*\)</b></u>|<h3>\1</h3>|g"
+    ;;
+    342578)
+      sed -e "s|</div><br /><br /><div class=\"encase\"><div style='margin-left:auto;margin-right:auto; text-align:center;'><span style='color:#99FF33'><span style='font-size:18px'>HOW SPELLS WORK</span></span><br /><br /><span style='color:#EBEE80'>|<h1>HOW SPELLS WORK</h1>|" \
+          -e "s|–|-|g"
+    ;;
+    337640)
+      sed -e "s|<span style='color:#000000'>?</span>||g"
+    ;;
+    344353)
+      sed -e "s|<div class=\"encase\"><div style='margin-left:auto;margin-right:auto; text-align:center;'><span style='font-size:22px'><span style='color:#B5E61D'><span style='font-family:Courier'><b><u>Galaxia</u></b></span></span></span></div><br /><br /><div style='margin-left:auto;margin-right:auto; text-align:center;'><span style='font-size:16px'><i>\([^<]*\)</i></span></div><br /><br /><div style='margin-left:auto;margin-right:auto; text-align:center;'><b>Latest version:</b>|<h1>Galaxia</h1><i>\1</i><br /><br /><b>Latest version:</b>|" \
+          -e "s|<hr class='bbcodeline' style='width:100%'><span style='color:#EBEE80'><b><span style='font-size:18px'>\([^<]*\)</span></b></span><br /><div class=\"encase\">\(<br />\)\{0,1\}|<h2>\1</h2>|g"
+    ;;
+    348539)
+      sed -e "s|<br /><span style='color:#000000'>WWWWWWWWWW</span>|<br />|g" \
+          -e "s|<div class=\"encase\"><br /><span style='font-size:22px'><b><span style='color:#FF0000'>MA</span><span style='color:#FF2200'>RA</span><span style='color:#FF4400'>UD</span><span style='color:#FF6600'>ER&#039;</span><span style='color:#FF8800'>S R</span><span style='color:#FFAA00'>EV</span><span style='color:#FFCC00'>EL</span></b></span><br /></div>|<h1>MARAUDER'S REVEL</h1>|" \
+          -e "s|<div class=\"encase\"><br /><span style='font-size:15px'><b><span style='color:#FFCC00'>\([^<]*\)</span></b></span><br />|<h2>\1</h2>|g" \
+          -e "s|<span style='color:#FF8800'>\([^<]*\)</span><span style='color:#FFCC66'>|<b>\1</b>|g" \
+          -e "s|<h2>Special Features</h2><br />|<h2>Special Features</h2>\n<ul>|" \
+          -e "s|¤ <span style='color:#FFCC66'>\([^<]*\)</span><br />|<li>\1</li>|g" \
+          -e "s|</div><br /><h2>Magician</h2>|</ul>\n<h2>Magician</h2>|" \
+          -e "s|<br />Active Spells:<br />|<br /><h3>Active Spells</h3>|g; s|<br />Passive Spells:<br />|<br /><h3>Passive Spells</h3>|g"
+    ;;
+    350170)
+      sed -e "s|<div class=\"encase\"><span style='color:#33BBFF'>\([^<]*\)</span></div>\(<br />\)\{0,1\}|<h2>\1</h2>|g" \
+          -e "s|<img src|<br /><img src|g" \
+          -e "s|<br /><br /><img src|<br /><img src|g"
+    ;;
+    352737)
+      sed -e "s|<div class=\"encase\"><span style='color:#FF0000'><b>\([^<]*\)</b></span></div>|<h2>\1</h2>|g" \
+          -e "s|»|~|g"
+    ;;
+    354620)
+      sed -e "s|\[/line\]||g" \
+          -e "s|.png\\\|.png|g" \
+          -e "s|<br />Randomly placed capturable civilians/ammo using a burrowed zerg system<br />Kool-Aid Man randomly busts through portions of your house<br />Waves upon waves of different flavor Kool-aids<br /><span style='color:#CE091D'>Random side missions</span><br /><span style='color:#CE091D'>Mini-bosses</span><br /><span style='color:#CE091D'>Kool-Aid man as the ultimate final boss!</span>|<ul><li>Randomly placed capturable civilians/ammo using a burrowed zerg system</li><li>Kool-Aid Man randomly busts through portions of your house</li><li>Waves upon waves of different flavor Kool-aids</li><li>Random side missions *</li><li>Mini-bosses *</li><li>Kool-Aid man as the ultimate final boss! *</li></ul>|" \
+          -e "s|<div class=\"quote_box\"><div class=\"quote_titleBox\"><div class=\"quote_title\"><div class=\"quote_nameBox\"><div class=\"quote_name\">Quote</div></div></div></div><div class=\"quote_content\"><div class=\"encase\"><br /><div style='margin-left:auto;margin-right:auto; text-align:center;'><span style='font-size:17px'><span style='color:#EBEE80'>\([^<]*\)</span></span></div><br /></div><br /><div style='margin-left:auto;margin-right:auto; text-align:center;'>|<h2>\1</h2>|g" \
+          -e "s|<div class=\"quote_box\"><div class=\"quote_titleBox\"><div class=\"quote_title\"><div class=\"quote_nameBox\"><div class=\"quote_name\">Quote</div></div></div></div><div class=\"quote_content\"><div class=\"encase\"><br /><div style='margin-left:auto;margin-right:auto; text-align:center;'><span style='font-size:17px'><span style='color:#EBEE80'>Media:</span></span></div><br /></div><br /><div class=\"collapse\" style=\"cursor:pointer;\" onclick=\"javascript:showhidext('col_box_324577582')\">Collapsable Box<span class=\"right rightenend\"><img class=\"col_icon_small\" id=\"col_icon_col_box_324577582\" src='http://www.staredit.net/skins/1/images/expand.png'></span></div><div class=\"collapse_content\" name=\"col_hidden\" style=\"display:none;\" id=\"col_box_324577582\">|<h2>Media:</h2>|"
+    ;;
+    356882)
+      sed -e "s|<div class=\"encase\"><span style='font-size:18px'><b><div style='margin-left:auto;margin-right:auto; text-align:center;'><span style='color:#3333CC'>~ ~ ~ Hero Palace ~ ~ ~</span></div></b></span><br /><br /></div>|<h1>Hero Palace</h1>|" \
+          -e "s|<div class=\"encase\"><span style='color:#3333CC'><span style='font-size:14px'><b>\([^<]*\)</b></span></span><br /></div>|<h2>\1</h2>|g" \
+          -e "s|<span style='font-size:14px'><span style='color:#009966'>~ \([^<]*\)</span></span>|<h4>\1</h4>|g" \
+          -e "s|\([0-9]*\)\. <span style='color:#FFCC33'>\([^:]*\):</span>|\1. <b>\2:</b>|g"
+    ;;
+    360219)
+      sed -e "s|<span style='font-family:Times'><div style='margin-left:auto;margin-right:auto; text-align:center;'><div class=\"encase\"><img src=\"http://i.imgur.com/Scy1JVE.jpg\" style=\"max-width:500px; max-height:500px;\" onclick=\"javascript:show_image(610766283)\" id=\"image_clickable_610766283\" class=\"image_clickable\"><img src=\"http://i.imgur.com/aQpavOL.jpg\" style=\"max-width:500px; max-height:500px;\" onclick=\"javascript:show_image(431879810)\" id=\"image_clickable_431879810\" class=\"image_clickable\"></div><br /><span style='color:#00466e'><span style='font-size:22px'><b>- DIN HILL -</b></span></span>|<img src=\"http://i.imgur.com/Scy1JVE.jpg\" />\n<img src=\"http://i.imgur.com/aQpavOL.jpg\" />\n<h1>- DIN HILL -</h1>|" \
+          -e "s|<span style='color:#00466e'><span style='font-size:20px'><b>\([^<]*\)</b></span></span>|<h2>\1</h2>|g" \
+          -e "s| &nbsp; &nbsp;  &nbsp; &nbsp; \([a-zA-Z ]*\)&#58;<br />|<h4>\1:</h4>|g" \
+          -e "s| &nbsp; &nbsp; \([A-Z]*\)&#58;<br />|<h3>\1</h3>|g" \
+          -e "s| &nbsp;||g" \
+          -e "s|<div class=\"codeboxheader\">Code</div><div class=\"codebox\">||"
+    ;;
+    363250)
+      sed -e "s|<div class=\"encase\"><br /><span style='font-size:15px'><b>Master of Arms</b></span>|<br /><span style='font-size:15px'><b>Master of Arms</b></span>|" \
+          -e "s|<span style='font-size:15px'><b>\([^<]*\)</b></span><br />|<h3>\1</h3>|g" \
+          -e "s|<span style='color:#FF8800'>\([^:]*\): *</span><span style='color:#FFCC66'>|<b>\1:</b> |g"
+    ;;
+    363529)
+      sed -e "s|<div class=\"encase\"><br />\([^<]*\)<br /><span style='color:#FFCC66'>|<h2>\1</h2><br />|g" \
+          -e "s|<br /></div><br /><div class=\"encase\"><br /><img src|<br /><img src|" \
+          -e "s|<img src|<br /><img src|g" \
+          -e "s|previous maps.</span><br /><br /></div><br /><div class=\"encase\"><br />Tilset:|previous maps.<br /><br />Tilset:|"
+    ;;
+    364075)
+      sed -e "s|<span style='font-size:15px'><b>\([^<]*\)</b></span><br />|<h2>\1</h2>|g" \
+          -e "s|<span style='color:#1C57DF'>\([0-9]*\). \([^:]*\): *</span><span style='color:#20A1E7'>|\1. <b>\2</b>: |g"
+    ;;
+    364222)
+      sed -e "s|<span style='font-size:15px'><b>\([^<]*\)</b></span><br />|<h2>\1</h2><br />|g" \
+          -e "s|<span style='color:#FF8800'>\([0-9]*\): \([^:]*\): *</span><span style='color:#FFCC66'>|\1. <b>\2</b>: |g"
+    ;;
+    364486)
+      sed -e "s|<div class=\"encase\"><div class=\"encase\"><div style='margin-left:auto;margin-right:auto; text-align:center;'><b><span style='font-size:22px'><span style='color:#86EE59'>R<span style='color:#EBEE80'>andom <span style='color:#86EE59'>B</span>unker <span style='color:#86EE59'>D</span>efense</span></span></span></b></div></div></div><div class=\"encase\"><div class=\"encase\"><b><span style='font-size:16px'><span style='color:#86EE59'>G<span style='color:#EBEE80'>ameplay <span style='color:#86EE59'>F</span>eatures</span></span></span></b></div>|<h1>Random Bunker Defense</h1><h2>Gameplay Features</h2>\n|" \
+          -e "s|</div></div><div class=\"encase\"><div class=\"encase\"><b><span style='font-size:16px'><span style='color:#86EE59'>M<span style='color:#EBEE80'>edia</span></span></span></b></div><br />SOON<br /><br /></div><div class=\"encase\"><div class=\"encase\"><b><span style='font-size:16px'><span style='color:#86EE59'>C<span style='color:#EBEE80'>hangelog</span></span></span></b></div>|<h2>Media</h2>\nSOON\n\n<h2>Changelog</h2>|" \
+          -e "s|<div class=\"encase\"><div class=\"encase\"><b><span style='font-size:16px'><span style='color:#86EE59'>D<span style='color:#EBEE80'>ownload</span></span></span></b></div>|<h2>Download</h2>|"
+    ;;
+    367769)
+      sed -e "s|<div class=\"encase\"><span style='font-size:18px'>\([^<]*\)</span><br /><br />|<h2>\1</h2>|g" \
+          -e "s|<span style='color:#[a-fA-F0-9]*'>\([0-9]*\).</span> <span style='color:#[a-fA-F0-9]*'>\([^:]*\): *</span><span style='color:#[a-fA-F0-9]*'>|\1. <b>\2</b>: |g"
+    ;;
+    367860)
+      sed -e "s|<div class=\"encase\"><div style='margin-left:auto;margin-right:auto; text-align:center;'><img src=\"\([^\"]*\)\" style=\"max-width:300px; max-height:71px;\" onclick=\"javascript:show_image(247485183)\" id=\"image_clickable_247485183\" class=\"image_clickable\"><br /><img src=\"\([^\"]*\)\" style=\"max-width:300px; max-height:300px;\" onclick=\"javascript:show_image(863970361)\" id=\"image_clickable_863970361\" class=\"image_clickable\">|<img src=\"\1\" /><br /><img src=\"\2\" /><br />|" \
+          -e "s|\([^<>]*\)<div class=\"progress_wrap\">|<br />\1 <div class=\"progress_wrap\">|g" \
+          -e "s|<br />• |<br />- |g" \
+          -e "s|<div class=\"encase\"><div style='margin-left:auto;margin-right:auto; text-align:center;'><span style='font-size:18px'><b><u>The Generals</u></b></div></span>|<h2>The Generals</h2>|" \
+          -e "s|<span style='color:red'><b>\([^<]*\)</b></span>|<h3>\1</h3>|g" \
+          -e "s|<div class=\"collapse\" style=\"cursor:pointer;\" onclick=\"javascript:showhidext('col_box_[0-9]*')\">Collapsable Box<span class=\"right rightenend\"><img class=\"col_icon_small\" id=\"col_icon_col_box_[0-9]*\" src='http://www.staredit.net/skins/1/images/expand.png'></span></div><div class=\"collapse_content\" name=\"col_hidden\" style=\"display:none;\" id=\"col_box_[0-9]*\">||g" \
+          -e "s|<br /><u><b>\([0-9\/]*\)</u></b>|<h3>\1</h3>|g"
+    ;;
+    367896)
+      sed -e "s|<div class=\"encase\"><span style='color:#418e64'><span style='font-size:14px'>\([^<]*\) ---</span></span>|<h2>\1</h2>|g" \
+          -e "s|<div class=\"encase\"><img src|<img src|" \
+          -e "s|<img src|<br /><img src|g" \
+          -e "s|\t*\([0-9]*\): |\1. |g"
     ;;
     *)  cat ;;
   esac
