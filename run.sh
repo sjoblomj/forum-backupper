@@ -47,22 +47,28 @@ source "./adapters/$ADAPTER.sh"
 case "$MODE" in
   sync)
     source "./lib/common.sh"
-    source "./lib/worklist.sh"
-    source "./lib/process.sh"
-    source "./validators/html_to_markdown.sh"
-    [ -f "./validators/$ADAPTER.sh" ] && source "./validators/$ADAPTER.sh"
-    source "./lib/assets.sh"
-    source "./lib/sync.sh"
-    source "./converters/$ADAPTER.sh"
 
-    worklist_init
-    trap 'worklist_cleanup' EXIT
-    run_sync_mode
-    worklist_for_each_page_dir process_page_dir
-    worklist_for_each_page_dir validate_and_queue_assets_page_dir
-    worklist_for_each_page_dir sync_assets_page_dir
-    worklist_cleanup
-    trap - EXIT
+    if [ "${SYNC_MODE:-}" = "wayback" ]; then
+      source "./lib/wayback_sync.sh"
+      run_wayback_sync_mode
+    else
+      source "./lib/worklist.sh"
+      source "./lib/process.sh"
+      source "./validators/html_to_markdown.sh"
+      [ -f "./validators/$ADAPTER.sh" ] && source "./validators/$ADAPTER.sh"
+      source "./lib/assets.sh"
+      source "./lib/sync.sh"
+      source "./converters/$ADAPTER.sh"
+
+      worklist_init
+      trap 'worklist_cleanup' EXIT
+      run_sync_mode
+      worklist_for_each_page_dir process_page_dir
+      worklist_for_each_page_dir validate_and_queue_assets_page_dir
+      worklist_for_each_page_dir sync_assets_page_dir
+      worklist_cleanup
+      trap - EXIT
+    fi
   ;;
   convert)
     source "./lib/common.sh"

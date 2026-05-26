@@ -99,7 +99,7 @@ validate_page_json_file() {
   local rows_file post_count failed post_id orig markdown _hf _mf
 
   rows_file="$(mktemp)"
-  if ! jq -c '.posts[] | {post_id: .post.id, orig: .content.orig, markdown: .content.markdown}' "$json_file" > "$rows_file"; then
+  if ! jq -c '.posts[] | select(.post.missing != true) | {post_id: .post.id, orig: .content.orig, markdown: .content.markdown}' "$json_file" > "$rows_file"; then
     rm -f "$rows_file"
     echo "Invalid page JSON: $json_file" >&2
     return 1
