@@ -32,10 +32,17 @@ wayback_fetch_pending() {
     url="${WB_URLS[$i]}"
     ts="${WB_TS[$i]}"
 
-    log_tree_line 1 0 "[$((i + 1))/$total] ${CLR_RED}${url}${CLR_RESET} @ ${CLR_YELLOW}${ts}${CLR_RESET}"
+    log_tree_line_nonl 1 0 "[$((i + 1))/$total] ${CLR_RED}${url}${CLR_RESET} @ ${CLR_YELLOW}${ts}${CLR_RESET}"
 
     new_status="$(wayback_fetch_one "$url" "$ts")"
     wayback_meta_set_status "$i" "$new_status"
+
+    case "$new_status" in
+      2*)    status_color="$CLR_GREEN" ;;
+      3*|4*) status_color="$CLR_GREY" ;;
+      *)     status_color="$CLR_RED" ;;
+    esac
+    printf ' -> %b%s%b\n' "$status_color" "$new_status" "$CLR_RESET"
     fetched=$((fetched + 1))
     fetched_since_flush=$((fetched_since_flush + 1))
 

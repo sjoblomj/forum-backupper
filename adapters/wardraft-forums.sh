@@ -49,12 +49,18 @@ _wf_load_titles_once() {
   [ "$_wf_titles_loaded" -eq 1 ] && return 0
   _wf_titles_loaded=1
 
+  echo "Loading topic title index from oldindex.html (CDX)..."
+  t0="$(date +%s%3N)"
   ts="$(wayback_cdx_list_snapshots "$_WF_INDEX_URL" | tail -1)"
+  t1="$(date +%s%3N)"
+  echo "  CDX query done ($((t1 - t0)) ms)"
   if [ -z "$ts" ]; then
     echo "  WARN: no oldindex.html capture found; topic dirs will use ids only" >&2
     return 0
   fi
 
+  echo "Fetching oldindex.html @ $ts..."
+  t2="$(date +%s%3N)"
   fetch_url="https://web.archive.org/web/${ts}id_/${_WF_INDEX_URL}"
   body_tmp="$(mktemp)"
   code="$(curl -sL \
@@ -63,6 +69,8 @@ _wf_load_titles_once() {
     -w '%{http_code}' \
     --max-time "${WAYBACK_FETCH_TIMEOUT:-60}" \
     "$fetch_url" 2>/dev/null || echo 000)"
+  t3="$(date +%s%3N)"
+  echo "  Fetch done ($((t3 - t2)) ms)"
 
   if [ "$code" != "200" ]; then
     echo "  WARN: oldindex.html @ $ts returned HTTP $code" >&2
@@ -81,7 +89,7 @@ _wf_load_titles_once() {
     | LC_ALL=C tr -d '\r' \
     | LC_ALL=C sed -E 's/[<>:"\\|?*]/_/g')
   rm -f "$body_tmp"
-  echo "Discovered ${#_wf_titles[@]} topic title(s) from oldindex.html @ $ts" >&2
+  echo "Discovered ${#_wf_titles[@]} topic title(s) from oldindex.html @ $ts"
 }
 
 topic_dirname_preload() {

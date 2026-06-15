@@ -80,6 +80,8 @@ wayback_apply_topic_dirnames() {
 
   topic_dirname_preload
 
+  t0="$(date +%s%3N)"
+  renamed=0
   for d in "$WB_BOARD_DIR"/*/; do
     [ -d "$d" ] || continue
     name="$(basename "$d")"
@@ -97,7 +99,13 @@ wayback_apply_topic_dirnames() {
       continue
     fi
     mv "$WB_BOARD_DIR/$name" "$target"
+    renamed=$((renamed + 1))
   done
+  if [ "$renamed" -gt 0 ]; then
+    t1="$(date +%s%3N)"
+    suffix=ies; [ "$renamed" -eq 1 ] && suffix=y
+    echo "Renamed $renamed topic director$suffix ($((t1 - t0)) ms)"
+  fi
 }
 
 # Build the initial $WB_META using a single bulk CDX prefix query that

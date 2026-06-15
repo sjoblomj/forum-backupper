@@ -1,6 +1,7 @@
 CLR_WHITE='\033[1;37m'
 CLR_GREY='\033[0;90m'
 CLR_RED='\033[0;31m'
+CLR_GREEN='\033[0;32m'
 CLR_YELLOW='\033[0;33m'
 CLR_RESET='\033[0m'
 
@@ -24,6 +25,22 @@ log_tree_line() {
     1) printf "${_tl_conn}%b\n" "$*";                      _lvl2_pre="$_tl_cont" ;;
     2) printf "${_lvl2_pre}${_tl_conn}%b\n" "$*";          _lvl3_pre="${_lvl2_pre}${_tl_cont}" ;;
     3) printf "${_lvl3_pre}${_tl_conn}%b\n" "$*" ;;
+  esac
+}
+
+# Same as log_tree_line, but emits no trailing newline so the caller can
+# append a suffix (e.g. a result code) to the same line later.
+log_tree_line_nonl() {
+  _tl_level="$1"; _tl_last="$2"; shift 2
+  if [ "$_tl_last" -eq 1 ]; then
+    _tl_conn='└── '; _tl_cont='    '
+  else
+    _tl_conn='├── '; _tl_cont='│   '
+  fi
+  case "$_tl_level" in
+    1) printf "${_tl_conn}%b" "$*";                        _lvl2_pre="$_tl_cont" ;;
+    2) printf "${_lvl2_pre}${_tl_conn}%b" "$*";            _lvl3_pre="${_lvl2_pre}${_tl_cont}" ;;
+    3) printf "${_lvl3_pre}${_tl_conn}%b" "$*" ;;
   esac
 }
 
