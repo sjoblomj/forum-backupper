@@ -30,7 +30,7 @@ filter_url() {
 }
 
 is_broken_page() {
-  if grep -qE '(DCE - Login fehlgeschlagen|Sorry, an online error occured:</H2><BR>Internal error: Cannot find message.)'; then
+  if grep -qE '(DCE - Login fehlgeschlagen|Sorry, an online error occured:</H2><BR>Internal error: Cannot find message.|<H2>Dokument nicht gefunden !</H2>)'; then
     return 0
   fi
   return 1
