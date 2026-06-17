@@ -5,7 +5,7 @@
 # through the adapter's is_broken_page filter. Successful, non-broken
 # bodies are stored at
 #   $WB_BOARD_DIR/<topic_id>[ - <title>]/<chain-or-0>/<ts>.html
-# where the title suffix is only present for topic ids in WB_TITLES.
+# where the title suffix is whatever the adapter's topic_dirname returns.
 
 WAYBACK_DELAY="${DELAY:-1}"
 WAYBACK_DELAY_RETRY="${DELAY_RETRY:-30}"

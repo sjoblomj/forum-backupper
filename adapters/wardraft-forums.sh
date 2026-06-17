@@ -39,15 +39,49 @@ is_broken_page() {
 # Topic title decoration. The forum's flat global index, oldindex.html,
 # lists every top-level topic with its title:
 #   <A HREF=".../wdnget.cgi?<id>"><B><I>AUTHOR:</I> TITLE</A>
-# We fetch its latest 2xx Wayback capture once on first call and keep
-# the resulting <id> -> <title> map in memory for the rest of the run.
+# We keep the parsed <id> -> <title> map in _wf_titles, persisted via
+# the adapter_meta_load/adapter_meta_save hooks into the shared
+# .metadata file (under the "adapter" key). On first call we either
+# find them already loaded from .metadata, or fetch the latest 2xx
+# Wayback capture of oldindex.html and populate them. The load attempt
+# is one-shot per process so a missing/failing fetch isn't retried on
+# every topic.
 _WF_INDEX_URL="http://www.unet.univie.ac.at/~a8900070/oldindex.html"
 declare -A _wf_titles=()
-_wf_titles_loaded=0
+_wf_titles_load_attempted=0
+
+# Restore _wf_titles from the .adapter JSON value in the file at $1.
+adapter_meta_load() {
+  while IFS=$'\t' read -r tid title; do
+    [ -z "$tid" ] && continue
+    _wf_titles["$tid"]="$title"
+  done < <(jq -r '(.titles // {}) | to_entries[] | [.key, .value] | @tsv' "$1")
+}
+
+# Emit _wf_titles as a JSON value for the .adapter field. Returns no
+# output (so the .adapter field is omitted) when the cache is empty.
+adapter_meta_save() {
+  [ "${#_wf_titles[@]}" -eq 0 ] && return 0
+  {
+    for tid in "${!_wf_titles[@]}"; do
+      printf '%s\t%s\n' "$tid" "${_wf_titles[$tid]}"
+    done
+  } | jq -R -s '
+    split("\n") | map(select(length > 0) | split("\t") |
+      {key: .[0], value: .[1]}) | from_entries |
+    {titles: .}
+  '
+}
 
 _wf_load_titles_once() {
-  [ "$_wf_titles_loaded" -eq 1 ] && return 0
-  _wf_titles_loaded=1
+  [ "$_wf_titles_load_attempted" -eq 1 ] && return 0
+  _wf_titles_load_attempted=1
+
+  cached="${#_wf_titles[@]}"
+  if [ "$cached" -gt 0 ]; then
+    echo "Loaded $cached topic title(s) from .metadata cache"
+    return 0
+  fi
 
   echo "Loading topic title index from oldindex.html (CDX)..."
   t0="$(date +%s%3N)"
@@ -84,12 +118,10 @@ _wf_load_titles_once() {
   done < <(LC_ALL=C tr '\n' ' ' < "$body_tmp" \
     | LC_ALL=C grep -oE 'wdnget\.cgi\?[0-9]+"><B><I>[^<]*:</I> [^<]+</A>' \
     | LC_ALL=C sed -E 's#wdnget\.cgi\?([0-9]+)"><B><I>[^<]*:</I> ([^<]+)</A>#\1\t\2#' \
-    | decode_html \
-    | LC_ALL=C tr '/' '-' \
-    | LC_ALL=C tr -d '\r' \
-    | LC_ALL=C sed -E 's/[<>:"\\|?*]/_/g')
+    | decode_html)
   rm -f "$body_tmp"
   echo "Discovered ${#_wf_titles[@]} topic title(s) from oldindex.html @ $ts"
+  [ "${#_wf_titles[@]}" -gt 0 ] && wayback_meta_mark_dirty
 }
 
 topic_dirname_preload() {
@@ -100,7 +132,8 @@ topic_dirname() {
   _wf_load_titles_once
   tid="$1"
   if [ -n "${_wf_titles[$tid]:-}" ]; then
-    printf '%s - %s' "$tid" "${_wf_titles[$tid]}"
+    safe_title="$(printf '%s' "${_wf_titles[$tid]}" | sanitize_filepath)"
+    printf '%s - %s' "$tid" "$safe_title"
   else
     printf '%s' "$tid"
   fi
