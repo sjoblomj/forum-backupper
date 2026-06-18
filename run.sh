@@ -50,7 +50,21 @@ case "$MODE" in
 
     if [ "${SYNC_MODE:-}" = "wayback" ]; then
       source "./lib/wayback_sync.sh"
+      source "./lib/worklist.sh"
+      source "./lib/process.sh"
+      source "./validators/html_to_markdown.sh"
+      [ -f "./validators/$ADAPTER.sh" ] && source "./validators/$ADAPTER.sh"
+      source "./lib/assets.sh"
+      source "./converters/$ADAPTER.sh"
+
+      worklist_init
       run_wayback_sync_mode
+      trap 'worklist_cleanup' EXIT
+      run_convert_mode
+      worklist_for_each_page_dir validate_and_queue_assets_page_dir
+      worklist_for_each_page_dir sync_assets_page_dir
+      worklist_cleanup
+      trap - EXIT
     else
       source "./lib/worklist.sh"
       source "./lib/process.sh"
