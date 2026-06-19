@@ -88,31 +88,3 @@ parse_thread_total_pages() {
   | awk '{print $1 + 1}' \
   || true
 }
-
-parse_attachments() {
-  LC_ALL=C awk '
-    # Detect post start
-    match($0, /id="post_id_([0-9]+)"/, m) {
-      post_id = m[1]
-    }
-
-    # Detect attachment
-    match($0, /href="(https:\/\/staredit\.net\/\?downloadAttachment=[0-9]+&key=[0-9]+)"/, u) {
-      url = u[1]
-
-      # Extract filename
-      if (match($0, />([^<]+)<\/a>/, f)) {
-        filename = f[1]
-
-        # sanitize filename
-        gsub(/^[ \t]+|[ \t]+$/, "", filename)
-        gsub(/\//, "-", filename)
-        gsub(/[<>:"\\|?*]/, "_", filename)
-
-        if (post_id != "") {
-          print url "|" post_id "-" filename
-        }
-      }
-    }
-  '
-}

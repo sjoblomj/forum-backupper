@@ -107,3 +107,25 @@ find_thread_dir() {
 find_board_dir() {
   find "$OUTPUT_DIR" -mindepth 1 -maxdepth 1 -type d -name "$1 - *" | head -1
 }
+
+extract_content_media_json() {
+  python3 -c '
+import json
+import re
+import sys
+
+text = sys.stdin.read()
+
+image_pattern = re.compile(r"!\[[^\]]*\]\(([^)\s]+)(?:\s+\"[^\"]*\")?\)")
+link_pattern = re.compile(r"(?<!\!)\[[^\]]*\]\(([^)\s]+)(?:\s+\"[^\"]*\")?\)")
+autolink_pattern = re.compile(r"<(https?://[^>]+)>")
+
+images = image_pattern.findall(text)
+links = link_pattern.findall(text)
+
+for url in autolink_pattern.findall(text):
+    links.append(url)
+
+json.dump({"images": images, "links": links}, sys.stdout, ensure_ascii=False)
+'
+}
