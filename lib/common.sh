@@ -79,24 +79,6 @@ get_metadata_path() {
   echo "$1/.metadata"
 }
 
-metadata_get() {
-  key="$1"
-  file="$2"
-
-  [ -f "$file" ] || return 0
-
-  grep "^$key=" "$file" 2>/dev/null | cut -d= -f2 || true
-}
-
-metadata_set() {
-  key="$1"
-  value="$2"
-  file="$3"
-  grep -v "^$key=" "$file" 2>/dev/null > "$file.tmp" || true
-  echo "$key=$value" >> "$file.tmp"
-  mv "$file.tmp" "$file"
-}
-
 find_thread_dir() {
   board_dir="$1"
   thread_id="$2"

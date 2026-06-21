@@ -12,11 +12,13 @@ WAYBACK_DELAY_RETRY="${DELAY_RETRY:-30}"
 WAYBACK_MAX_RETRIES="${MAX_RETRIES:-5}"
 WAYBACK_USER_AGENT="${WAYBACK_USER_AGENT:-forum-backupper (+https://web.archive.org/)}"
 WAYBACK_FETCH_TIMEOUT="${FETCH_TIMEOUT:-60}"
-WAYBACK_FLUSH_INTERVAL="${FLUSH_INTERVAL:-25}"
+WAYBACK_FLUSH_INTERVAL="${FLUSH_INTERVAL:-5}"
 
 wayback_fetch_pending() {
   total="${#WB_URLS[@]}"
   [ "$total" -eq 0 ] && return 0
+
+  wayback_meta_flush
 
   i=0
   fetched=0

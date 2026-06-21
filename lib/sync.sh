@@ -30,7 +30,7 @@ sync_board() {
   fi
 
   board_meta="$(get_metadata_path "$board_dir")"
-  max_page_seen="$(metadata_get max_page_seen "$board_meta")"
+  max_page_seen="$(sync_meta_get_max_page_seen "$board_meta")"
   fully_synced=false; [ -n "$max_page_seen" ] && fully_synced=true
   page=1
   board_total_pages=""
@@ -61,7 +61,7 @@ sync_board() {
     sync_count=0
     skip_ids=""
     while IFS='|' read -r tid activity; do
-      stored_tag="$(metadata_get "$tid" "$board_meta")"
+      stored_tag="$(sync_meta_get_thread_tag "$board_meta" "$tid")"
       if [ "$stored_tag" = "$activity" ]; then
         skip_ids="${skip_ids:+$skip_ids, }$tid"
       else
@@ -90,7 +90,7 @@ EOF
         fi
       fi
 
-      stored_tag="$(metadata_get "$tid" "$board_meta")"
+      stored_tag="$(sync_meta_get_thread_tag "$board_meta" "$tid")"
       if [ "$stored_tag" = "$activity" ]; then
         continue
       fi
@@ -98,7 +98,7 @@ EOF
       child_idx=$((child_idx + 1))
       is_last=0; [ "$child_idx" -eq "$total_children" ] && is_last=1
       sync_thread "$board_dir" "$tid" "$is_last"
-      metadata_set "$tid" "$activity" "$board_meta"
+      sync_meta_set_thread_tag "$board_meta" "$tid" "$activity"
     done <<EOF
 $threads
 EOF
@@ -121,7 +121,7 @@ EOF
   if [ -n "$max_page_seen" ] && [ "$max_page_seen" -gt "$new_max" ]; then
     new_max="$max_page_seen"
   fi
-  metadata_set max_page_seen "$new_max" "$board_meta"
+  sync_meta_set_max_page_seen "$board_meta" "$new_max"
 }
 
 sync_thread() {
@@ -151,7 +151,7 @@ sync_thread() {
   fi
 
   meta="$(get_metadata_path "$thread_dir")"
-  last_page="$(metadata_get last_page "$meta")"
+  last_page="$(sync_meta_get_last_page "$meta")"
   [ -z "$last_page" ] && last_page=1
 
   total_pages="$(echo "$html_page1" | parse_thread_total_pages)"
@@ -176,7 +176,7 @@ sync_thread() {
     thread_page=$((thread_page + 1))
   done
 
-  metadata_set last_page "$total_pages" "$meta"
+  sync_meta_set_last_page "$meta" "$total_pages"
 }
 
 fetch_and_store_thread_page() {

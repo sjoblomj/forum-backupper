@@ -71,6 +71,7 @@ case "$MODE" in
       source "./validators/html_to_markdown.sh"
       [ -f "./validators/$ADAPTER.sh" ] && source "./validators/$ADAPTER.sh"
       source "./lib/assets.sh"
+      source "./lib/sync_meta.sh"
       source "./lib/sync.sh"
       source "./converters/$ADAPTER.sh"
 
