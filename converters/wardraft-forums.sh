@@ -41,7 +41,26 @@ TITLE_BLOCK_RE = re.compile(r'^\s*<CENTER><B>(.*?)</B></CENTER>\s*<P>', re.DOTAL
 CONTENT_END_RE = re.compile(r'<HR>\s*<CENTER>', re.IGNORECASE)
 
 
-def parse_post(text, is_root):
+def pre_json_fixes(post_id, html):
+    # Per-post HTML fixups applied before producing the JSON. Both
+    # content.orig and content.markdown derive from the returned HTML,
+    # so post_id-specific tweaks here also keep the validator happy
+    # without needing a parallel validator_prepare_html_for_post arm.
+    # Add a branch per post id that needs special treatment; the
+    # default is pass-through
+
+    if post_id == '146_3':
+        html = re.sub(r'&lt;g&gt;\)', ')', html)
+    if post_id == '165_8':
+        html = re.sub(r'<BR>&gt;&gt;', '', html)
+        html = re.sub(r'<BR>&lt;&lt;', '', html)
+        html = re.sub(r'<BR>War2 EXE Editor \(please read\)', '', html)
+        html = re.sub(r"<BR>I have just released an exe editor, it allows all kinds of cool modifications\.\. If you'd like to check it out please do! :\)", "<BR>&gt; I have just released an exe editor, it allows all kinds of cool modifications.. If you'd like to check it out please do! :)", html)
+
+    return html
+
+
+def parse_post(text, is_root, post_id):
     m = HEADER_RE.search(text)
     if not m:
         return None
@@ -76,6 +95,7 @@ def parse_post(text, is_root):
             title = tm.group(1).strip()
             body = body[tm.end():]
     body = body.rstrip()
+    body = pre_json_fixes(post_id, body)
 
     return {
         'timestamp': {'orig': date_orig, 'iso8601': iso},
@@ -147,7 +167,7 @@ for chain, snaps in chain_files.items():
               f'(topic {topic_id}); using latest ({bodies[-1][0]})', file=sys.stderr)
     chosen_ts, chosen_data = bodies[-1]
     text = chosen_data.decode('utf-8', errors='replace')
-    info = parse_post(text, is_root=(chain == '0'))
+    info = parse_post(text, is_root=(chain == '0'), post_id=f'{topic_id}_{chain}')
     parsed[chain] = (chosen_ts, info)
 
 title = dir_title or (parsed.get('0', (None, {}))[1] or {}).get('title') or None
