@@ -3,13 +3,198 @@ campaigncreations_normalize_text_bytes() {
 }
 
 # Per-post Markdown fixups applied before pandoc.
-# Add a case arm for each post ID that needs special treatment;
-# the default arm is a no-op pass-through.
+# Add a case arm here only for posts that need treatment beyond what the
+# generic s9e mediaembed rewriter (campaigncreations_strip_s9e_embeds) can
+# do — e.g. non-default link text or rewriting surrounding text. The default
+# arm is a no-op pass-through.
 campaigncreations_pre_markdown_fixes() {
   local post_id="$1"
   case "$post_id" in
+    57955)
+        sed -e 's|this (<iframe data-s9e-mediaembed="pastebin" allowfullscreen="" loading="lazy" scrolling="" src="//pastebin.com/embed_iframe.php?i=h3ESV50N" style="border:0;height:300px;resize:vertical;width:100%"></iframe>|<a href="https://pastebin.com/embed_iframe.php?i=h3ESV50N">this</a> (|'
+    ;;
+    61199)
+      sed -e 's|<iframe data-s9e-mediaembed="steamstore" allowfullscreen="" loading="lazy" scrolling="no" src="//store.steampowered.com/widget/335670" style="border:0;height:190px;max-width:900px;width:100%"></iframe>|<a href="https://store.steampowered.com/widget/335670">this</a>|'
+    ;;
+    25262)
+      sed -e 's|<div style="text-align:center">Adjustments to any Details are in <span style="text-decoration:underline"><em class="text-italics">italic underline</em></span><em class="text-italics">.</em></div><em class="text-italics">|Adjustments to any Details are in <strong class="text-strong"><em class="text-italics">bold italic</em></strong>.|' \
+          -e 's|<span style="text-decoration:underline"><em class="text-italics">and may involve any period between the four years. (You may use time lapse such as "one year later" in your story to pace through the timeline.)</em></span><em class="text-italics">|<strong class="text-strong"><em class="text-italics">and may involve any period between the four years. (You may use time lapse such as "one year later" in your story to pace through the timeline.)</em></strong>|' \
+          -e 's|<span style="text-decoration:underline"><em class="text-italics"><strong class="text-strong">The overall project must involve sometime directly related to an occurance within the four years, and may, if you wish, be established by using the Brood War timeline, and may, if you wish, be concluded using the StarCraft II timeline.</strong><em class="text-italics"></em></em></span><em class="text-italics"><em class="text-italics"><br>|<strong class="text-strong"><em class="text-italics">The overall project must involve sometime directly related to an occurance within the four years, and may, if you wish, be established by using the Brood War timeline, and may, if you wish, be concluded using the StarCraft II timeline.</em></strong><br>|' \
+          -e 's|<li><em class="text-italics"><em class="text-italics"><em class="text-italics"><em class="text-italics">|<li>|g' \
+          -e 's|</em></em></em></em></li>|</li>|g' \
+          -e 's|</ul><em class="text-italics"><em class="text-italics"><em class="text-italics"><em class="text-italics"><br>|</ul><br>|' \
+          -e 's|</em></em></em></em></div>|</div>|'
+    ;;
+    25777|25788|8658|51301|1554|18985|48764)  # UI  -> SI
+      sed -e 's|<span style="text-decoration:underline"><em class="text-italics">\([^<]*\)</em></span>|<strong class="text-strong"><em class="text-italics">\1</em></strong>|g'
+    ;;
+    54372|44145|238)         # UI  -> I
+      sed -e 's|<span style="text-decoration:underline"><em class="text-italics">\([^<]*\)</em></span>|<em class="text-italics">\1</em>|'
+    ;;
+    894|2439|35894|1514)     # UIS -> SI
+      sed -e 's|<span style="text-decoration:underline"><em class="text-italics"><strong class="text-strong">\([^<]*\)</strong></em></span>|<strong class="text-strong"><em class="text-italics">\1</em></strong>|g'
+    ;;
+    4203)                    # USI -> SI
+      sed -e 's|<span style="text-decoration:underline"><strong class="text-strong"><em class="text-italics">\([^<]*\)</em></strong></span>|<strong class="text-strong"><em class="text-italics">\1</em></strong>|g'
+    ;;
+    9782|50477|10929|10114)        # SIU -> SI
+      sed -e 's|<strong class="text-strong"><em class="text-italics"><span style="text-decoration:underline">\([^<]*\)</span></em></strong>|<strong class="text-strong"><em class="text-italics">\1</em></strong>|g'
+    ;;
+    66841|23726|23723) # SUI -> SI
+      sed -e 's|<strong class="text-strong"><span style="text-decoration:underline"><em class="text-italics">\([^<]*\)</em></span></strong>|<strong class="text-strong"><em class="text-italics">\1</em></strong>|g'
+    ;;
+    56047)             # IUS -> SI
+      sed -e 's|<em class="text-italics"><span style="text-decoration:underline"><strong class="text-strong">\([^<]*\)</strong></span></em>|<strong class="text-strong"><em class="text-italics">\1</em></strong>|g'
+    ;;
+    8708)              # ISU -> SI
+      sed -e 's|<em class="text-italics"><strong class="text-strong"><span style="text-decoration:underline">\([^<]*\)</span></strong></em>|<strong class="text-strong"><em class="text-italics">\1</em></strong>|g'
+    ;;
+    51209|44153)       # IU -> I
+      sed -e 's|<em class="text-italics"><span style="text-decoration:underline">\([^<]*\)</span></em>|<em class="text-italics">\1</em>|g'
+    ;;
+    54140)       # IU -> SI
+      sed -e 's|<em class="text-italics"><span style="text-decoration:underline">\([^<]*\)</span></em>|<strong class="text-strong"><em class="text-italics">\1</em></strong>|g'
+    ;;
+    10614)
+      sed -e 's|<strong class="text-strong"><em class="text-italics"><span style="text-decoration:underline">\([^<]*\)</span></em></strong>|<strong class="text-strong"><em class="text-italics">\1</em></strong>|g' \
+          -e 's|<span style="text-decoration:underline"><em class="text-italics"><strong class="text-strong">\([^<]*\)</strong></em></span>|<strong class="text-strong"><em class="text-italics">\1</em></strong>|g'
+    ;;
+    32441)
+      sed -e 's|<span style="text-decoration:underline"><strong class="text-strong">\([^<]*\)</strong></span>|<strong class="text-strong">\1</strong>|g' \
+          -e 's|<strong class="text-strong"><span style="text-decoration:underline">\([^<]*\)</span></strong>|<strong class="text-strong">\1</strong>|g'
+
+    ;;
+    26793)
+      sed -e 's|<marquee><span style="filter:shadow(color=);height:20"><span style="font-size:990%;line-height:116%"><span style="filter: Glow(color={COLOR, strength=2); height:20"><span style="text-decoration:underline"><strong class="text-strong"><em class="text-italics">I</em></strong></span></span></span></span></marquee>|<strong class="text-strong"><em class="text-italics">I</em></strong>|'
+    ;;
+    63974)
+      sed -e 's|<em class="text-italics">"Give the gift of <span style="text-decoration:underline">Overwatch®</span> (Save 40%)"</em>|<em class="text-italics">"Give the gift of <strong class="text-strong">Overwatch®</strong> (Save 40%)"</em>|'
+    ;;
+    18192)
+      sed -e 's|<strong class="text-strong"><em class="text-italics"><span class="abbc3_strike" style="text-decoration:line-through"><span style="text-decoration:underline">***********</span></span></em></strong>|<strong class="text-strong"><em class="text-italics">***********</em></strong>|'
+    ;;
+    405)
+      sed -e 's|<span style="color:blue"><strong class="text-strong"><em class="text-italics"><span style="text-decoration:underline">\([^<]*\)</span></em></strong></span>|<strong class="text-strong"><em class="text-italics">\1</em></strong>|g'
+    ;;
+    35372)
+      sed -e 's|<span class="abbc3_strike" style="text-decoration:line-through"><span style="text-decoration:underline"><em class="text-italics"><strong class="text-strong">Dustin Browder</strong></em></span></span>|<span style="text-decoration:line-through"><em class="text-italics"><strong class="text-strong">Dustin Browder</strong></em></span>|'
+    ;;
+    34813)
+      sed -e 's|<span style="text-decoration:underline">re</span>liable|<strong class="text-strong">re</strong>liable|'
+    ;;
+    44861)
+      sed -e 's|<span style="text-decoration:underline">\([^<]*\)</span>|<strong class="text-strong">\1</strong>|g'
+    ;;
+    57219)
+      sed -e 's|<span style="text-decoration:underline">exclusive, <em class="text-italics"><strong class="text-strong">irrevocable</strong></em>, royalty-free, assignable, sublicensable, unlimited right to use</span>|<em class="text-italics">exclusive, <strong class="text-strong">irrevocable</strong>, royalty-free, assignable, sublicensable, unlimited right to use</em>|' \
+          -e 's|<span style="text-decoration:underline">\([^<]*\)</span>|<strong class="text-strong">\1</strong>|g'
+    ;;
+    55819)
+      sed -e 's|<span style="font-size:200%;line-height:116%"><span style="text-decoration:underline"><em class="text-italics">HotS Masochist Edition:  A Preview of Things to Come.</em></span></span>|<h1>HotS Masochist Edition: A Preview of Things to Come.</h1>|'
+    ;;
+    1557)
+      sed -e 's|<strong class="text-strong"><span style="text-decoration:underline">SEGMENT 42a</span></strong><span style="text-decoration:underline"> - AI editing|<h2>SEGMENT 42a - AI editing</h2>|'
+    ;;
+    53941)
+      sed -e 's|<span style="text-decoration:underline"><em class="text-italics"><span style="font-size:150%;line-height:116%"><span style="color:#FF4000">The</span> <span style="color:#00BF40">NOMAD</span> <span style="color:#FF4000">Saga</span> Universe</span></em></span><br>\n<em class="text-italics"><span style="font-size:130%;line-height:116%">Main Campaigns</span></em>|<h2>The NOMAD Saga Universe</h2><br><h3>Main Campaigns</h3><br>|' \
+          -e 's|<em class="text-italics"><span style="font-size:130%;line-height:116%">Extended Universe</span></em>|<h3>Extended Universe</h3>|' \
+          -e 's|<span style="text-decoration:underline"><em class="text-italics"><span style="font-size:150%;line-height:116%"><span style="color:#80BF40">StarCraft: Gas</span> Universe</span></em></span>|<h2>StarCraft: Gas Universe</h2>|' \
+          -e 's|<span style="text-decoration:underline"><em class="text-italics"><span style="font-size:150%;line-height:116%">Standalone Projects</span></em></span>|<h2>Standalone Projects</h2>|' \
+          -e 's|<span style="text-decoration:underline"><em class="text-italics"><span style="font-size:150%;line-height:116%">The Archives</span></em></span>|<h2>The Archives</h2>|'
+    ;;
+    27197)
+      sed -e 's|<marquee><span style="filter: Glow(color={COLOR, strength=2); height:20"><span style="text-decoration:underline"><em class="text-italics"><strong class="text-strong"><span style="font-size:990%;line-height:116%">meh</span> </strong> </em></span></span></marquee>  |<strong class="text-strong"><em class="text-italics">meh</em></strong>|'
+    ;;
+    52345)
+      sed -e 's|<span style="text-decoration:underline">and more discussion will grant <em class="text-italics">further</em> points</span>|<em class="text-italics">and more discussion will grant <strong class="text-strong">further</strong> points</em>|' \
+          -e 's|<span style="text-decoration:underline">\([^<]*\)</span>|<em class="text-italics">\1</em>|g'
+    ;;
+    51319)
+      sed -e 's|<span style="text-decoration:underline"><em class="text-italics">italic underline</em></span>|<strong class="text-strong"><em class="text-italics">bold italic</em></strong>|' \
+          -e 's|<span style="text-decoration:underline"><em class="text-italics">\([^<]*\)</em></span>|<strong class="text-strong"><em class="text-italics">\1</em></strong>|'
+    ;;
+    51325)
+      sed -e 's|<blockquote><div><cite>Campaign Creations wrote:</cite>Contest Ends: July 31st,<em class="text-italics"><span style="text-decoration:underline"> 2011</span></em></div></blockquote>heh <em class="text-italics">edit: dammit, beaten by raynor</em><br>\n<br>\nalso wtf is a prize pac<span style="text-decoration:underline"><em class="text-italics">t</em></span>|<blockquote><cite>Campaign Creations wrote:</cite>Contest Ends: July 31st, <strong class="text-strong">2011</strong></blockquote>heh <em class="text-italics">edit: dammit, beaten by raynor</em><br>\n<br>\nalso wtf is a prize pac<strong class="text-strong"><em class="text-italics">t</em></strong>|'
+    ;;
+    51326)
+      sed -e 's|<blockquote><div><cite>Taeradun wrote:</cite><blockquote><div><cite>Campaign Creations wrote:</cite>Contest Ends: July 31st,<em class="text-italics"><span style="text-decoration:underline"> 2011</span></em></div></blockquote>heh\n</div></blockquote>|<blockquote><cite>Taeradun wrote:</cite><blockquote><cite>Campaign Creations wrote:</cite>Contest Ends: July 31st, <strong class="text-strong">2011</strong></blockquote>heh\n</blockquote>|'
+    ;;
+    65292)
+      sed -e 's|<em class="text-italics">Colorspaces are traps, are traps are <span style="text-decoration:underline">gay</span></em>|<em class="text-italics">Colorspaces are traps, are traps are <strong class="text-strong">gay</strong></em>|'
+    ;;
     *)  cat ;;
   esac
+}
+
+campaigncreations_image_inclusions() {
+  sed -e 's|\[imgwh [0-9]*x[0-9]*\]<*\([^\[>]*\)>*\[/imgwh\]|<img src="\1" />|g' \
+      -e 's|\[imgwh [0-9]*x[0-9]*\]<a href="\([^"]*\)" class="postlink">[^<]*</a>\[/imgwh\]|<img src="\1" />|g'
+}
+
+# Replace any s9e mediaembed element with a plain <a href="...">link</a>.
+# Handles both shapes seen in the source HTML:
+#   * <iframe data-s9e-mediaembed="X" ... src="Y" ...></iframe>
+#   * <span data-s9e-mediaembed="X" ...><span ...><iframe ... src="Y" ...></iframe></span></span>
+# Protocol-relative URLs (//foo) are normalized to https://foo. For YouTube
+# embeds the src is rewritten from .../embed/<ID> to .../watch?v=<ID> and the
+# link text becomes "YouTube".
+campaigncreations_strip_s9e_embeds() {
+  LC_ALL=C perl -0pe '
+    sub _emit {
+      my ($prov, $src) = @_;
+      $src = "https:$src" if $src =~ m{^//};
+      if ($prov eq "youtube") {
+        $src =~ s{^(https?://(?:www\.)?youtube\.com)/embed/(.*)$}{$1/watch?v=$2};
+        return qq(<a href="$src">YouTube</a>);
+      }
+      return qq(<a href="$src">link</a>);
+    }
+    s{<span\b[^>]*\bdata-s9e-mediaembed="([^"]+)"[^>]*>\s*<span\b[^>]*>\s*<iframe\b[^>]*\bsrc="([^"]+)"[^>]*></iframe>\s*</span>\s*</span>}{_emit($1, $2)}gse;
+    s{<iframe\b[^>]*\bdata-s9e-mediaembed="([^"]+)"[^>]*></iframe>}{
+      my ($prov, $tag) = ($1, $&);
+      my ($src) = $tag =~ /\bsrc="([^"]+)"/;
+      defined $src ? _emit($prov, $src) : $tag
+    }gse;
+  '
+}
+
+campaigncreations_strip_blockquote_div_wrapper() {
+  # Iterate inside-out so nested quotes unwrap correctly. The tempered
+  # subpattern forbids another <blockquote …><div> inside the matched span,
+  # ensuring each pass only collapses leaf wrappers; the loop repeats until
+  # the outermost wrapper has been stripped.
+  LC_ALL=C perl -0pe '
+    1 while s{<blockquote(\s[^>]*)?><div>((?:(?!<blockquote(?:\s[^>]*)?><div>).)*?)</div></blockquote>}{<blockquote$1>$2</blockquote>}gs;
+  '
+}
+
+# Strip <img> attributes that GFM cannot represent (class, width, height).
+# When any of these are present pandoc keeps the <img> as raw HTML instead of
+# emitting ![alt](src "title"), which also keeps the image out of the
+# extracted images list in extract_content_media_json.
+campaigncreations_normalize_img_attrs() {
+  LC_ALL=C perl -0pe 's{(<img\b[^>]*>)}{ my $t=$1; $t =~ s/\s+(?:class|width|height)="[^"]*"//g; $t }gse'
+}
+
+# Simplify <span> wrappers that have no GFM equivalent:
+#   * <span style="color:…">…</span>            → unwrap (drop the wrapper)
+#   * <span style="text-decoration:underline">…</span>
+#                                                → <em>…</em>, unless the
+#                                                  content is already italic
+#                                                  (i.e. tightly wrapped by
+#                                                  <em>…</em> on either side),
+#                                                  in which case just unwrap.
+# Other span flavours (spoiler-title, abbc3_strike, responsive-hide, the s9e
+# mediaembed wrappers, etc.) are left alone.
+campaigncreations_simplify_spans() {
+  LC_ALL=C perl -0pe '
+    s{<em(\s[^>]*)?><span\s+style="text-decoration:underline">(.*?)</span></em>}{<em$1>$2</em>}gs;
+    s{<span\s+style="text-decoration:underline">(<em(?:\s[^>]*)?>)(.*?)</em></span>}{$1$2</em>}gs;
+    1 while s{<span\s+style="(color:[^"]+|text-decoration:underline)">((?:(?!<span\b).)*?)</span>}{
+      my ($style, $content) = ($1, $2);
+      $style =~ /^text-decoration:/ ? "<em>$content</em>" : $content
+    }gse;
+  '
 }
 
 # Pipeline filter applied after pandoc on each post's markdown.
@@ -287,8 +472,12 @@ thread_to_json() {
 
         markdown="$(printf '%s' "$content" \
           | campaigncreations_pre_markdown_fixes "$post_id" \
+          | campaigncreations_image_inclusions \
+          | campaigncreations_strip_s9e_embeds \
+          | campaigncreations_strip_blockquote_div_wrapper \
           | sed 's/ class="postlink"//g' \
-          | sed 's/ class="postimage"//g' \
+          | campaigncreations_normalize_img_attrs \
+          | campaigncreations_simplify_spans \
           | pandoc --from=html --to=gfm --wrap=none \
           | campaigncreations_post_markdown_fixes)"
 
