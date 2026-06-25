@@ -206,6 +206,7 @@ fetch_and_store_thread_page() {
     rm -f "$tmp_page_file"
   else
     mv "$tmp_page_file" "$page_file"
+    sync_meta_set_fetched_at "$(get_metadata_path "$page_dir")" "$(date +%FT%T%z)"
     worklist_add_page_dir "$page_dir"
   fi
 }

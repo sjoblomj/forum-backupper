@@ -819,11 +819,24 @@ staredit_post_markdown_fixes() {
 thread_to_json() {
   html="$1"
   thread_id="$2"
+  fetched_at="${3:-}"
   html="$(printf '%s' "$html" | staredit_normalize_text_bytes)"
   title="$(get_thread_title "$html" "$thread_id")"
   poll_json="$(parse_poll "$html")"
 
-  posts_json="$(echo "$html" | LC_ALL=C awk '
+  # "Today"/"Yesterday" in post timestamps are relative to when the
+  # source HTML was rendered by the server, i.e. when we last fetched
+  # the page. Fall back to the converter's wall clock when the page
+  # predates the fetched_at metadata.
+  if [ -n "$fetched_at" ]; then
+    today_iso="${fetched_at%%T*}"
+  else
+    today_iso="$(date +%Y-%m-%d)"
+  fi
+  yesterday_iso="$(date -d "$today_iso - 1 day" +%Y-%m-%d)"
+
+  posts_json="$(echo "$html" | LC_ALL=C awk \
+    -v today_iso="$today_iso" -v yesterday_iso="$yesterday_iso" '
     # ── State flags ──────────────────────────────────────────────
     # in_header   : inside <div class="post_header">
     # in_content  : inside <div class="post_content"> up to post_bottom_border
@@ -907,10 +920,10 @@ thread_to_json() {
 
     function flush_post(    safe_content, em, rm, edit_count, edit_ts_orig, edit_ts, edit_author, edit_reason, tail) {
       edit_count = 0; edit_ts_orig = ""; edit_ts = ""; edit_author = ""; edit_reason = ""
-      if (match(content, /<br><span class=\x27small gray italic\x27>Post has been edited ([0-9]+) time\(s\), last time on ([A-Za-z]+ [0-9]+ [0-9]+, [0-9]+:[0-9]+ [ap]m) by ([^<]+)<\/span>$/, em)) {
+      if (match(content, /<br><span class=\x27small gray italic\x27>Post has been edited ([0-9]+) time\(s\), last time on (([A-Za-z]+ [0-9]+ [0-9]+|Today|Yesterday), [0-9]+:[0-9]+ [ap]m) by ([^<]+)<\/span>$/, em)) {
         edit_count   = em[1] + 0
         edit_ts_orig = em[2]
-        tail         = em[3]
+        tail         = em[4]
         if (match(tail, /^([^.]+)\. Reason: (.+)$/, rm)) {
           edit_author = rm[1]
           edit_reason = rm[2]
@@ -920,7 +933,7 @@ thread_to_json() {
           sub(/\.[[:space:]]*$/, "", edit_author)
         }
         edit_ts = parse_timestamp(edit_ts_orig)
-        sub(/<br><span class=\x27small gray italic\x27>Post has been edited [0-9]+ time\(s\), last time on [A-Za-z]+ [0-9]+ [0-9]+, [0-9]+:[0-9]+ [ap]m by [^<]+<\/span>$/, "", content)
+        sub(/<br><span class=\x27small gray italic\x27>Post has been edited [0-9]+ time\(s\), last time on ([A-Za-z]+ [0-9]+ [0-9]+|Today|Yesterday), [0-9]+:[0-9]+ [ap]m by [^<]+<\/span>$/, "", content)
         gsub(/([[:space:]]|<br[[:space:]]*\/?>)+$/, "", content)
       }
       gsub(/\267/, "\\&#183;", content)
@@ -935,7 +948,7 @@ thread_to_json() {
       post_id = ""
     }
 
-    function parse_timestamp(ts,    i, months, month_num, parts, date_part, time_part, dp, tp, ap, mon, day, year, hour, min, ampm) {
+    function parse_timestamp(ts,    i, months, month_num, parts, date_part, time_part, dp, ymd, tp, ap, mon, day, year, hour, min, ampm) {
       split("Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec", months, " ")
       for (i = 1; i <= 12; i++) month_num[months[i]] = i
 
@@ -943,10 +956,17 @@ thread_to_json() {
       date_part = parts[1]
       time_part = parts[2]
 
-      split(date_part, dp, " ")
-      mon  = month_num[dp[1]]
-      day  = dp[2] + 0
-      year = dp[3] + 0
+      if (date_part == "Today" || date_part == "Yesterday") {
+        split(date_part == "Today" ? today_iso : yesterday_iso, ymd, "-")
+        year = ymd[1] + 0
+        mon  = ymd[2] + 0
+        day  = ymd[3] + 0
+      } else {
+        split(date_part, dp, " ")
+        mon  = month_num[dp[1]]
+        day  = dp[2] + 0
+        year = dp[3] + 0
+      }
 
       gsub(/^[[:space:]]+/, "", time_part)
       split(time_part, tp, ":")

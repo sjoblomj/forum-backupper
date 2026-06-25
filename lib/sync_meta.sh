@@ -1,6 +1,6 @@
 # Per-directory JSON metadata for the non-Wayback sync flow.
 #
-# Each board and thread directory holds a `.metadata` file:
+# Each board, thread and page directory holds a `.metadata` file:
 #
 #   board:  { "max_page_seen": <int>,
 #             "threads": { "<tid>": {"tag": "<activity>"}, ... },
@@ -8,6 +8,8 @@
 #
 #   thread: { "last_page": <int>,
 #             "adapter": <opaque, optional> }
+#
+#   page:   { "fetched_at": "<ISO 8601 local time>" }
 #
 # The "adapter" key is reserved for future adapter-owned state; the
 # library never inspects it.
@@ -63,5 +65,16 @@ sync_meta_set_last_page() {
   file="$1"; value="$2"
   _sync_meta_read "$file" \
     | jq --argjson v "$value" '.last_page = $v' \
+    | _sync_meta_write "$file"
+}
+
+sync_meta_get_fetched_at() {
+  _sync_meta_read "$1" | jq -r '.fetched_at // ""'
+}
+
+sync_meta_set_fetched_at() {
+  file="$1"; value="$2"
+  _sync_meta_read "$file" \
+    | jq --arg v "$value" '.fetched_at = $v' \
     | _sync_meta_write "$file"
 }
