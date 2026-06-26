@@ -55,6 +55,7 @@ case "$MODE" in
       source "./validators/html_to_markdown.sh"
       [ -f "./validators/$ADAPTER.sh" ] && source "./validators/$ADAPTER.sh"
       source "./lib/assets.sh"
+      source "./lib/markup.sh"
       source "./converters/$ADAPTER.sh"
 
       worklist_init
@@ -73,6 +74,7 @@ case "$MODE" in
       source "./lib/assets.sh"
       source "./lib/sync_meta.sh"
       source "./lib/sync.sh"
+      source "./lib/markup.sh"
       source "./converters/$ADAPTER.sh"
 
       worklist_init
@@ -93,6 +95,7 @@ case "$MODE" in
     [ -f "./validators/$ADAPTER.sh" ] && source "./validators/$ADAPTER.sh"
     source "./lib/assets.sh"
     source "./lib/sync_meta.sh"
+    source "./lib/markup.sh"
     source "./converters/$ADAPTER.sh"
 
     worklist_init
