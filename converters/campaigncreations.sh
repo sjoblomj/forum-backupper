@@ -25,69 +25,8 @@ campaigncreations_pre_markdown_fixes() {
           -e 's|</ul><em class="text-italics"><em class="text-italics"><em class="text-italics"><em class="text-italics"><br>|</ul><br>|' \
           -e 's|</em></em></em></em></div>|</div>|'
     ;;
-    25777|25788|8658|51301|1554|18985|48764)  # UI  -> SI
-      sed -e 's|<span style="text-decoration:underline"><em class="text-italics">\([^<]*\)</em></span>|<strong class="text-strong"><em class="text-italics">\1</em></strong>|g'
-    ;;
-    54372|44145|238)         # UI  -> I
-      sed -e 's|<span style="text-decoration:underline"><em class="text-italics">\([^<]*\)</em></span>|<em class="text-italics">\1</em>|'
-    ;;
-    894|2439|35894|1514)     # UIS -> SI
-      sed -e 's|<span style="text-decoration:underline"><em class="text-italics"><strong class="text-strong">\([^<]*\)</strong></em></span>|<strong class="text-strong"><em class="text-italics">\1</em></strong>|g'
-    ;;
-    4203)                    # USI -> SI
-      sed -e 's|<span style="text-decoration:underline"><strong class="text-strong"><em class="text-italics">\([^<]*\)</em></strong></span>|<strong class="text-strong"><em class="text-italics">\1</em></strong>|g'
-    ;;
-    9782|50477|10929|10114)        # SIU -> SI
-      sed -e 's|<strong class="text-strong"><em class="text-italics"><span style="text-decoration:underline">\([^<]*\)</span></em></strong>|<strong class="text-strong"><em class="text-italics">\1</em></strong>|g'
-    ;;
-    66841|23726|23723) # SUI -> SI
-      sed -e 's|<strong class="text-strong"><span style="text-decoration:underline"><em class="text-italics">\([^<]*\)</em></span></strong>|<strong class="text-strong"><em class="text-italics">\1</em></strong>|g'
-    ;;
-    56047)             # IUS -> SI
-      sed -e 's|<em class="text-italics"><span style="text-decoration:underline"><strong class="text-strong">\([^<]*\)</strong></span></em>|<strong class="text-strong"><em class="text-italics">\1</em></strong>|g'
-    ;;
-    8708)              # ISU -> SI
-      sed -e 's|<em class="text-italics"><strong class="text-strong"><span style="text-decoration:underline">\([^<]*\)</span></strong></em>|<strong class="text-strong"><em class="text-italics">\1</em></strong>|g'
-    ;;
-    51209|44153)       # IU -> I
-      sed -e 's|<em class="text-italics"><span style="text-decoration:underline">\([^<]*\)</span></em>|<em class="text-italics">\1</em>|g'
-    ;;
-    54140)       # IU -> SI
-      sed -e 's|<em class="text-italics"><span style="text-decoration:underline">\([^<]*\)</span></em>|<strong class="text-strong"><em class="text-italics">\1</em></strong>|g'
-    ;;
-    10614)
-      sed -e 's|<strong class="text-strong"><em class="text-italics"><span style="text-decoration:underline">\([^<]*\)</span></em></strong>|<strong class="text-strong"><em class="text-italics">\1</em></strong>|g' \
-          -e 's|<span style="text-decoration:underline"><em class="text-italics"><strong class="text-strong">\([^<]*\)</strong></em></span>|<strong class="text-strong"><em class="text-italics">\1</em></strong>|g'
-    ;;
-    32441)
-      sed -e 's|<span style="text-decoration:underline"><strong class="text-strong">\([^<]*\)</strong></span>|<strong class="text-strong">\1</strong>|g' \
-          -e 's|<strong class="text-strong"><span style="text-decoration:underline">\([^<]*\)</span></strong>|<strong class="text-strong">\1</strong>|g'
-
-    ;;
     26793)
       sed -e 's|<marquee><span style="filter:shadow(color=);height:20"><span style="font-size:990%;line-height:116%"><span style="filter: Glow(color={COLOR, strength=2); height:20"><span style="text-decoration:underline"><strong class="text-strong"><em class="text-italics">I</em></strong></span></span></span></span></marquee>|<strong class="text-strong"><em class="text-italics">I</em></strong>|'
-    ;;
-    63974)
-      sed -e 's|<em class="text-italics">"Give the gift of <span style="text-decoration:underline">Overwatch®</span> (Save 40%)"</em>|<em class="text-italics">"Give the gift of <strong class="text-strong">Overwatch®</strong> (Save 40%)"</em>|'
-    ;;
-    18192)
-      sed -e 's|<strong class="text-strong"><em class="text-italics"><span class="abbc3_strike" style="text-decoration:line-through"><span style="text-decoration:underline">***********</span></span></em></strong>|<strong class="text-strong"><em class="text-italics">***********</em></strong>|'
-    ;;
-    405)
-      sed -e 's|<span style="color:blue"><strong class="text-strong"><em class="text-italics"><span style="text-decoration:underline">\([^<]*\)</span></em></strong></span>|<strong class="text-strong"><em class="text-italics">\1</em></strong>|g'
-    ;;
-    35372)
-      sed -e 's|<span class="abbc3_strike" style="text-decoration:line-through"><span style="text-decoration:underline"><em class="text-italics"><strong class="text-strong">Dustin Browder</strong></em></span></span>|<span style="text-decoration:line-through"><em class="text-italics"><strong class="text-strong">Dustin Browder</strong></em></span>|'
-    ;;
-    34813)
-      sed -e 's|<span style="text-decoration:underline">re</span>liable|<strong class="text-strong">re</strong>liable|'
-    ;;
-    44861)
-      sed -e 's|<span style="text-decoration:underline">\([^<]*\)</span>|<strong class="text-strong">\1</strong>|g'
-    ;;
-    57219)
-      sed -e 's|<span style="text-decoration:underline">exclusive, <em class="text-italics"><strong class="text-strong">irrevocable</strong></em>, royalty-free, assignable, sublicensable, unlimited right to use</span>|<em class="text-italics">exclusive, <strong class="text-strong">irrevocable</strong>, royalty-free, assignable, sublicensable, unlimited right to use</em>|' \
-          -e 's|<span style="text-decoration:underline">\([^<]*\)</span>|<strong class="text-strong">\1</strong>|g'
     ;;
     55819)
       sed -e 's|<span style="font-size:200%;line-height:116%"><span style="text-decoration:underline"><em class="text-italics">HotS Masochist Edition:  A Preview of Things to Come.</em></span></span>|<h1>HotS Masochist Edition: A Preview of Things to Come.</h1>|'
@@ -105,22 +44,12 @@ campaigncreations_pre_markdown_fixes() {
     27197)
       sed -e 's|<marquee><span style="filter: Glow(color={COLOR, strength=2); height:20"><span style="text-decoration:underline"><em class="text-italics"><strong class="text-strong"><span style="font-size:990%;line-height:116%">meh</span> </strong> </em></span></span></marquee>  |<strong class="text-strong"><em class="text-italics">meh</em></strong>|'
     ;;
-    52345)
-      sed -e 's|<span style="text-decoration:underline">and more discussion will grant <em class="text-italics">further</em> points</span>|<em class="text-italics">and more discussion will grant <strong class="text-strong">further</strong> points</em>|' \
-          -e 's|<span style="text-decoration:underline">\([^<]*\)</span>|<em class="text-italics">\1</em>|g'
-    ;;
     51319)
       sed -e 's|<span style="text-decoration:underline"><em class="text-italics">italic underline</em></span>|<strong class="text-strong"><em class="text-italics">bold italic</em></strong>|' \
           -e 's|<span style="text-decoration:underline"><em class="text-italics">\([^<]*\)</em></span>|<strong class="text-strong"><em class="text-italics">\1</em></strong>|'
     ;;
-    51325)
-      sed -e 's|<blockquote><div><cite>Campaign Creations wrote:</cite>Contest Ends: July 31st,<em class="text-italics"><span style="text-decoration:underline"> 2011</span></em></div></blockquote>heh <em class="text-italics">edit: dammit, beaten by raynor</em><br>\n<br>\nalso wtf is a prize pac<span style="text-decoration:underline"><em class="text-italics">t</em></span>|<blockquote><cite>Campaign Creations wrote:</cite>Contest Ends: July 31st, <strong class="text-strong">2011</strong></blockquote>heh <em class="text-italics">edit: dammit, beaten by raynor</em><br>\n<br>\nalso wtf is a prize pac<strong class="text-strong"><em class="text-italics">t</em></strong>|'
-    ;;
-    51326)
-      sed -e 's|<blockquote><div><cite>Taeradun wrote:</cite><blockquote><div><cite>Campaign Creations wrote:</cite>Contest Ends: July 31st,<em class="text-italics"><span style="text-decoration:underline"> 2011</span></em></div></blockquote>heh\n</div></blockquote>|<blockquote><cite>Taeradun wrote:</cite><blockquote><cite>Campaign Creations wrote:</cite>Contest Ends: July 31st, <strong class="text-strong">2011</strong></blockquote>heh\n</blockquote>|'
-    ;;
-    65292)
-      sed -e 's|<em class="text-italics">Colorspaces are traps, are traps are <span style="text-decoration:underline">gay</span></em>|<em class="text-italics">Colorspaces are traps, are traps are <strong class="text-strong">gay</strong></em>|'
+    16800)
+      sed -e 's|<strong class="text-strong"><span style="text-decoration:underline">we are all doomed.</span></strong><span style="text-decoration:underline">|<strong class="text-strong">we are all doomed.</strong>|'
     ;;
     *)  cat ;;
   esac
@@ -176,25 +105,73 @@ campaigncreations_normalize_img_attrs() {
   LC_ALL=C perl -0pe 's{(<img\b[^>]*>)}{ my $t=$1; $t =~ s/\s+(?:class|width|height)="[^"]*"//g; $t }gse'
 }
 
-# Simplify <span> wrappers that have no GFM equivalent:
-#   * <span style="color:…">…</span>            → unwrap (drop the wrapper)
-#   * <span style="text-decoration:underline">…</span>
-#                                                → <em>…</em>, unless the
-#                                                  content is already italic
-#                                                  (i.e. tightly wrapped by
-#                                                  <em>…</em> on either side),
-#                                                  in which case just unwrap.
-# Other span flavours (spoiler-title, abbc3_strike, responsive-hide, the s9e
-# mediaembed wrappers, etc.) are left alone.
-campaigncreations_simplify_spans() {
-  LC_ALL=C perl -0pe '
-    s{<em(\s[^>]*)?><span\s+style="text-decoration:underline">(.*?)</span></em>}{<em$1>$2</em>}gs;
-    s{<span\s+style="text-decoration:underline">(<em(?:\s[^>]*)?>)(.*?)</em></span>}{$1$2</em>}gs;
-    1 while s{<span\s+style="(color:[^"]+|text-decoration:underline)">((?:(?!<span\b).)*?)</span>}{
-      my ($style, $content) = ($1, $2);
-      $style =~ /^text-decoration:/ ? "<em>$content</em>" : $content
-    }gse;
-  '
+# Rewrite Campaign Creations' inline-formatting markup into the canonical
+# <b>/<i>/<u> shape expected by normalize_underline_to_bold_italic (lib/markup.sh):
+#   <strong> / <strong class="text-strong">     → <b>…</b>
+#   <em>     / <em class="text-italics">        → <i>…</i>
+#   <span style="text-decoration:underline">…</span>  → <u>…</u>
+#   <span style="color:…">…</span>              → unwrap (drop wrapper)
+#   <span class="abbc3_strike" …>…</span>       → unwrap (drop wrapper)
+# Other <span> flavours (spoiler-title, responsive-hide, the s9e mediaembed
+# wrappers, etc.) are left alone. Span rewriting uses balanced span-depth
+# tracking so each </span> resolves to its matching opener.
+campaigncreations_canonicalize_inline_tags() {
+  sed -E '
+    s#<strong class="text-strong">#<b>#g
+    s#<strong>#<b>#g
+    s#</strong>#</b>#g
+    s#<em class="text-italics">#<i>#g
+    s#<em>#<i>#g
+    s#</em>#</i>#g
+  ' | python3 -c '
+import re, sys
+text = sys.stdin.read()
+
+U_OPEN    = re.compile(r"<span style=\"text-decoration:underline\">")
+COLOR     = re.compile(r"<span style=\"color:[^\"]+\">")
+STRIKE    = re.compile(r"<span\b[^>]*\bclass=\"abbc3_strike\"[^>]*>")
+SPAN_OPEN = re.compile(r"<span\b[^>]*>")
+SPAN_CLOSE= re.compile(r"</span>")
+
+def next_tag(s, i):
+    m = None
+    for r in (U_OPEN, COLOR, STRIKE, SPAN_OPEN, SPAN_CLOSE):
+        mm = r.search(s, i)
+        if mm and (m is None or mm.start() < m[0].start()):
+            m = (mm, r)
+    return m
+
+out, pos, stack = [], 0, []
+while True:
+    nx = next_tag(text, pos)
+    if nx is None:
+        out.append(text[pos:])
+        break
+    mm, kind = nx
+    out.append(text[pos:mm.start()])
+    pos = mm.end()
+    if kind is SPAN_CLOSE:
+        if not stack:
+            out.append(mm.group(0))
+            continue
+        k = stack.pop()
+        if k == "U":
+            out.append("</u>")
+        elif k == "S":
+            out.append(mm.group(0))
+        # COLOR and STRIKE drop the close
+    elif kind is U_OPEN:
+        stack.append("U")
+        out.append("<u>")
+    elif kind is COLOR:
+        stack.append("C")
+    elif kind is STRIKE:
+        stack.append("K")
+    else:
+        stack.append("S")
+        out.append(mm.group(0))
+sys.stdout.write("".join(out))
+'
 }
 
 # Pipeline filter applied after pandoc on each post's markdown.
@@ -477,7 +454,8 @@ thread_to_json() {
           | campaigncreations_strip_blockquote_div_wrapper \
           | sed 's/ class="postlink"//g' \
           | campaigncreations_normalize_img_attrs \
-          | campaigncreations_simplify_spans \
+          | campaigncreations_canonicalize_inline_tags \
+          | MARKUP_CONTEXT="post $post_id" normalize_underline_to_bold_italic \
           | pandoc --from=html --to=gfm --wrap=none \
           | campaigncreations_post_markdown_fixes)"
 
