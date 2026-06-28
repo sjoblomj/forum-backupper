@@ -13,6 +13,20 @@
 # an explicit {"chain": "...", "missing": true} placeholder so the tree
 # stays intact even when IA never crawled some intermediate replies.
 
+# Rewrite WarDraft's uppercase inline-formatting tags into the canonical
+# <b>/<i>/<u> shape expected by normalize_underline_to_bold_italic
+# (lib/markup.sh). The corpus has no underline markup, so this is a no-op
+# for underline today; the function exists so the WarDraft pipeline runs
+# the same canonicalize + normalize stages as the other converters.
+wardraft_forums_canonicalize_inline_tags() {
+  sed -E '
+    s#<B>#<b>#g
+    s#</B>#</b>#g
+    s#<I>#<i>#g
+    s#</I>#</i>#g
+  '
+}
+
 # Convert a single topic directory to page.json on stdout.
 topic_to_json() {
   topic_dir="$1"
@@ -97,24 +111,35 @@ def parse_post(text, is_root, post_id):
     body = body.rstrip()
     body = pre_json_fixes(post_id, body)
 
+    markdown = html_to_markdown(body, post_id)
     return {
         'timestamp': {'orig': date_orig, 'iso8601': iso},
         'author':    {'name': name, 'email': email, 'website': website},
-        'content':   {'orig': body, 'markdown': html_to_markdown(body)},
+        'content':   {'orig': body, 'markdown': markdown},
         'title':     title,
     }
 
 
-def html_to_markdown(html):
+def html_to_markdown(html, post_id):
     if not html.strip():
         return ''
+    cmd = (
+        '. ./lib/markup.sh; '
+        '. ./converters/wardraft-forums.sh; '
+        'wardraft_forums_canonicalize_inline_tags '
+        '| MARKUP_CONTEXT="post $POST_ID" normalize_underline_to_bold_italic '
+        '| pandoc --from=html --to=gfm-raw_html --wrap=none'
+    )
+    env = {**os.environ, 'POST_ID': post_id}
     res = subprocess.run(
-        ['pandoc', '--from=html', '--to=gfm-raw_html', '--wrap=none'],
-        input=html, text=True, capture_output=True,
+        ['bash', '-c', cmd],
+        input=html, text=True, capture_output=True, env=env,
     )
     if res.returncode != 0:
         print(f'  WARN: pandoc failed: {res.stderr.strip()}', file=sys.stderr)
         return ''
+    if res.stderr.strip():
+        sys.stderr.write(res.stderr)
     # Greedy &gt; / &lt; -> > / <. A leading > becomes a real gfm blockquote,
     # which matches the original author's intent (quoting parent posts).
     out = res.stdout.replace('&gt;', '>').replace('&lt;', '<')
