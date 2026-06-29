@@ -54,6 +54,16 @@ LINK_RE  = re.compile(r'<A\s+HREF="((?!mailto:)[^"]+)"[^>]*>[^<]*</A>', re.IGNOR
 TITLE_BLOCK_RE = re.compile(r'^\s*<CENTER><B>(.*?)</B></CENTER>\s*<P>', re.DOTALL | re.IGNORECASE)
 CONTENT_END_RE = re.compile(r'<HR>\s*<CENTER>', re.IGNORECASE)
 
+MD_IMAGE_RE    = re.compile(r'!\[[^\]]*\]\(([^)\s]+)(?:\s+"[^"]*")?\)')
+MD_LINK_RE     = re.compile(r'(?<!\!)\[[^\]]*\]\(([^)\s]+)(?:\s+"[^"]*")?\)')
+MD_AUTOLINK_RE = re.compile(r'<(https?://[^>]+)>')
+
+
+def extract_media_from_markdown(text):
+    images = MD_IMAGE_RE.findall(text)
+    links  = MD_LINK_RE.findall(text) + MD_AUTOLINK_RE.findall(text)
+    return images, links
+
 
 def pre_json_fixes(post_id, html):
     # Per-post HTML fixups applied before producing the JSON. Both
@@ -112,10 +122,12 @@ def parse_post(text, is_root, post_id):
     body = pre_json_fixes(post_id, body)
 
     markdown = html_to_markdown(body, post_id)
+    images, links = extract_media_from_markdown(markdown)
     return {
         'timestamp': {'orig': date_orig, 'iso8601': iso},
         'author':    {'name': name, 'email': email, 'website': website},
-        'content':   {'orig': body, 'markdown': markdown},
+        'content':   {'orig': body, 'markdown': markdown,
+                      'images': images, 'links': links},
         'title':     title,
     }
 
