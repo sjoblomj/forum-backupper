@@ -102,11 +102,10 @@ image_pattern = re.compile(r"!\[[^\]]*\]\(([^)\s]+)(?:\s+\"[^\"]*\")?\)")
 link_pattern = re.compile(r"(?<!\!)\[[^\]]*\]\(([^)\s]+)(?:\s+\"[^\"]*\")?\)")
 autolink_pattern = re.compile(r"<(https?://[^>]+)>")
 
-images = image_pattern.findall(text)
-links = link_pattern.findall(text)
-
-for url in autolink_pattern.findall(text):
-    links.append(url)
+images = list(dict.fromkeys(image_pattern.findall(text)))
+links = list(dict.fromkeys(
+    link_pattern.findall(text) + autolink_pattern.findall(text)
+))
 
 json.dump({"images": images, "links": links}, sys.stdout, ensure_ascii=False)
 '
