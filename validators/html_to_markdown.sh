@@ -47,8 +47,16 @@ class UrlCollector(HTMLParser):
 if normalize_whitespace(markdown_text) == "":
     fail("markdown is empty")
 
-if re.search(r"<(?:[A-Za-z][^>\n]*|/[A-Za-z][^>\n]*|![^>\n]*)>", markdown_text):
-    fail("markdown still contains HTML tags")
+stray_tags = re.findall(r"<(?:[A-Za-z][^>\n]*|/[A-Za-z][^>\n]*|![^>\n]*)>", markdown_text)
+if stray_tags:
+    seen = []
+    for tag in stray_tags:
+        if tag not in seen:
+            seen.append(tag)
+    preview_limit = 10
+    previews = [tag if len(tag) <= 80 else tag[:77] + "..." for tag in seen[:preview_limit]]
+    extra = "" if len(seen) <= preview_limit else f" (+{len(seen) - preview_limit} more)"
+    fail("markdown still contains HTML tags: " + ", ".join(repr(p) for p in previews) + extra)
 
 plain = subprocess.run(
     ["pandoc", "--from=gfm", "--to=plain", "--wrap=none"],
