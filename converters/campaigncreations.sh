@@ -51,6 +51,100 @@ campaigncreations_pre_markdown_fixes() {
     16800)
       sed -e 's|<strong class="text-strong"><span style="text-decoration:underline">we are all doomed.</span></strong><span style="text-decoration:underline">|<strong class="text-strong">we are all doomed.</strong>|'
     ;;
+    14093)
+      sed -e 's|<strong class="text-strong"><span style="text-decoration:underline">\([^<]*\)</span></strong><span style="text-decoration:underline"><br>|<strong class="text-strong">\1</strong><br>|g' \
+          -e "s|<strong class=\"text-strong\"><span style=\"filter: Glow(color={COLOR, strength=2); height:20\">The rest of this post is explanation about arrays, feel free to skip the rest of this post if you don't want to read it.</span></strong><br>|<strong class=\"text-strong\">The rest of this post is explanation about arrays, feel free to skip the rest of this post if you don't want to read it.</strong><br>|"
+    ;;
+    39546)
+      sed -e 's|<span style="text-decoration:underline"><strong class="text-strong"> <br>||' \
+          -e 's|Mob Wars / Starcraft 2</strong></span><br>|<h1>Mob Wars / Starcraft 2</h1><br>|' \
+          -e 's| *<span style="text-decoration:underline"><strong class="text-strong">\([0-9]*\. *[A-Z ]*\)</strong></span><br>|<h2>\1</h2><br>|g'
+    ;;
+    22689)
+      sed -e 's|<span style="color:limegreen"><strong class="text-strong"><em class="text-italics">Dreams of Eternity<br>|<h1>Dreams of Eternity</h1>|' \
+          -e 's|[ \t]*<span style="color:red">Ulrezaj (part 1)</span><br>|<h2>Ulrezaj (part 1)</h2>|' \
+          -e 's|</em></strong></span><br>|<br>|' \
+          -e 's|<div style="text-align:center">\* \* \*</div>||'
+    ;;
+    26915)
+      sed -e 's|<em class="text-italics"><span style="color:limegreen"><strong class="text-strong">Dreams of Eternity</strong></span><strong class="text-strong">|<h1>Dreams of Eternity</h1>|' \
+          -e 's|[ \t]*<span style="color:red"><strong class="text-strong"> Ulrezaj (part 2)</strong></span></strong></em><strong class="text-strong"><strong class="text-strong"><br>|<h2>Ulrezaj (part 2)</h2><br>|' \
+          -e 's|The murmur continued\.</strong></strong>|The murmur continued.|' \
+          -e 's|<div style="text-align:center"><strong class="text-strong"><strong class="text-strong">\* \* \*</strong></strong></div><strong class="text-strong"><strong class="text-strong"><br>|<hr /><br>|' \
+          -e 's|looking Zeratul straight in the eye\.</strong></strong>|looking Zeratul straight in the eye.|'
+    ;;
+    26475)
+      sed -e 's|Link to Map #1 of 4</strong></span><strong class="text-strong"><br>|Link to Map #1 of 4</strong></span><br>|' \
+          -e 's|Video of any kind</strong></div>|Video of any kind</div>|'
+    ;;
+    16576)
+      sed -e 's|<em class="text-italics"><strong class="text-strong">meaningless political bickering!!</strong><em class="text-italics"></em></em>|<em class="text-italics"><strong class="text-strong">meaningless political bickering!!</strong></em>|' \
+          -e 's|</em></em> </div></blockquote><em class="text-italics"><em class="text-italics"><br>|</em></div></blockquote><br>|' \
+          -e 's|<em class="text-italics"><em class="text-italics">|<em class="text-italics">|'
+    ;;
+    36863)
+      sed -e 's|<strong class="text-strong">If there is a tie in the votes, the player who received the maximum vote <strong class="text-strong">first</strong> will be lynched.</strong>|<em class="text-italics">If there is a tie in the votes, the player who received the maximum vote <strong class="text-strong">first</strong> will be lynched.</em>|'
+    ;;
+    1665)
+      sed -e "s|My friend<strong class=\"text-strong\">'</strong>s cousin works f<strong class=\"text-strong\">o\]/b\]r blizzard, he says there is go<strong class=\"text-strong\">ing to </strong>be a warcraft 4. Any<strong class=\"text-strong\">one</strong> know dates, <strong class=\"text-strong\">or</strong> details about this?</strong>|My friend's cousin works fo\]/b\]r blizzard, he says there is going to be a warcraft 4. Anyone know dates, or details about this?|" \
+          -e 's|</div></blockquote><strong class="text-strong"><br>|</div></blockquote><br>|' \
+          -e 's|</strong></div>|</div>|'
+    ;;
+    38043)
+      sed -e 's|<em class="text-italics">StarCraft 2</em>|<strong class="text-strong">StarCraft 2</strong>|'
+    ;;
+    35656)
+      sed -e 's|<span style="text-decoration:underline"><strong class="text-strong">D12) Spawn terrain/B]</strong></span><strong class="text-strong"><br>|<span style="text-decoration:underline"><strong class="text-strong">D12) Spawn terrain</strong></span><br>|' \
+          -e 's|(ex : Move command iinto the 3rd row of commands).</strong></div>|(ex : Move command iinto the 3rd row of commands).</div>|'
+    ;;
+    57219)
+      sed -e 's|<span style="text-decoration:underline">exclusive, <em class="text-italics"><strong class="text-strong">irrevocable</strong></em>, royalty-free, assignable, sublicensable, unlimited right to use</span>|<em class="text-italics">exclusive, <strong class="text-strong">irrevocable</strong>, royalty-free, assignable, sublicensable, unlimited right to use</em>|'
+    ;;
+    66211)
+      sed -e 's|</span><br>|<br>|' \
+          -e 's|<span style="text-decoration:underline">Mythic Blackwater Behemoth<br>|<span style="text-decoration:underline">Mythic Blackwater Behemoth</span><br>|'
+    ;;
+    66711)
+      sed -e 's|<span style="text-decoration:underline"><br>||' \
+          -e "s|Mythic Shad'har the Insatiable</span><br>|<span style=\"text-decoration:underline\">Mythic Shad'har the Insatiable</span><br>|"
+    ;;
+    65056)
+      sed -e 's|<span style="text-decoration:underline"><br>||' \
+          -e "s|Heroic Kin'Garoth</span><br>|<span style=\"text-decoration:underline\">Heroic Kin'Garoth</span><br>|"
+    ;;
+    29258)
+      sed -e "s|<span style=\"text-decoration:underline\"> if you're going to create a campaign<br>|<span style=\"text-decoration:underline\"> if you're going to create a campaign</span><br>|" \
+          -e 's|</span> that is up to|that is up to|'
+    ;;
+    9137)
+      sed -e 's|<strong class="text-strong">Aeon of the Hawk - Special Edition</strong>|<h1>Aeon of the Hawk - Special Edition</h1>|' \
+          -e 's|<strong class="text-strong"><span style="color:limegreen"><strong class="text-strong">\([0-9]*[^<]*\)</strong></span></strong><br>|<h2>\1</h2><br>|g' \
+          -e 's|<strong class="text-strong"><span style="color:limegreen">\([0-9]*[a-z]*- *\)<strong class="text-strong">\([^<]*\)</strong> *</span> *</strong> *- *\([^<]*\)<br>|<h3>\1\2</h3><br>\3<br>|g' \
+          -e 's|<strong class="text-strong"><span style="color:limegreen">\([0-9]*[a-z]*- *\)</strong> *</span> *- *\([^<]*\)<br>|<h3>\1</h3><br>\2<br>|g'
+    ;;
+    22801)
+      sed -e 's|<span style="text-decoration:underline">2.5 Fallback<br>|<span style="text-decoration:underline">2.5 Fallback</span><br>|' \
+          -e 's|2.6 Tribute<br>|<span style="text-decoration:underline">2.6 Tribute</span><br>|' \
+          -e 's|2.7 The Thing That Should Not Be<br>|<span style="text-decoration:underline">2.7 The Thing That Should Not Be</span><br>|' \
+          -e 's|^2.8 Until It Sleeps</span><br>$|<span style="text-decoration:underline">2.8 Until It Sleeps</span><br>|'
+    ;;
+    3711)
+      sed -e 's|<span style="text-decoration:underline"> "change| "change|' \
+          -e 's|</span></div>|</div>|'
+    ;;
+    28899)
+      sed -e 's|<span style="text-decoration:underline">Datedit<br>|<span style="text-decoration:underline">Datedit</span><br>|' \
+          -e 's|^Winmpq<br>$|<span style="text-decoration:underline">Winmpq</span><br>|' \
+          -e 's|^Mpqdraft</span><br>$|<span style="text-decoration:underline">Mpqdraft</span><br>|'
+    ;;
+    29702)
+      sed -e 's|<strong class="text-strong"><span style="text-decoration:underline">Character Related Items: <br>|<strong class="text-strong"><span style="text-decoration:underline">Character Related Items:</span></strong><br>|' \
+          -e 's|^</span></strong> <br>$||'
+    ;;
+    32749)
+      sed -e 's|<span style="text-decoration:underline"><strong class="text-strong"><br>||' \
+          -e 's|Conversation between Arcturus Mengsk and Admiral Makarov Armani(You will see the admiral in the first mission of the Terran Campaign)</strong></span><br>|<br><span style="text-decoration:underline"><strong class="text-strong">Conversation between Arcturus Mengsk and Admiral Makarov Armani(You will see the admiral in the first mission of the Terran Campaign)</strong></span><br>|'
+    ;;
     *)  cat ;;
   esac
 }
@@ -87,6 +181,73 @@ campaigncreations_strip_s9e_embeds() {
   '
 }
 
+# Rewrite phpBB spoiler markup to bold title + blockquote body. The source
+# shape is:
+#   <details class="spoiler">
+#     <summary class="spoiler-header">
+#       <span class="spoiler-title">TITLE</span>
+#       <span class="spoiler-status">…icon…</span>
+#     </summary>
+#     <div class="spoiler-body">BODY</div>
+#   </details>
+# Pandoc has no GFM mapping for <details>, so without rewriting it would
+# leave all of the above as raw HTML. Spoilers can be nested and can also
+# appear inside <blockquote>; the substitution loop processes innermost
+# spoilers first so each pass only operates on a leaf.
+campaigncreations_convert_spoilers() {
+  LC_ALL=C perl -0pe '
+    1 while s{
+      <details\s+class="spoiler">\s*
+        <summary\s+class="spoiler-header">\s*
+          <span\s+class="spoiler-title">([^<]*)</span>\s*
+          (?:<span\s+class="spoiler-status">(?:(?!</summary>).)*?</span>\s*)?
+        </summary>\s*
+        <div\s+class="spoiler-body">((?:(?!<details\s+class="spoiler">).)*?)</div>\s*
+      </details>
+    }{
+      my ($title, $body) = ($1, $2);
+      $title =~ s/^\s+|\s+$//g;
+      $title = "Spoiler" if $title eq "";
+      $title .= ":" unless $title =~ /:\s*$/;
+      "<p><strong class=\"text-strong\">" . $title . "</strong></p><blockquote>" . $body . "</blockquote>"
+    }gsxe;
+  '
+}
+
+# Unwrap layout-only <div> wrappers that GFM cannot represent, keeping the
+# inner content but discarding the wrapper itself (pandoc would otherwise
+# leave the raw <div> tags in the output). Currently handles:
+#   <div style="text-align:center">…</div>
+#   <div style="float:left|right…">…</div>
+#   <div align="justify">…</div>
+# Depth-aware so wrappers that contain other <div>/<blockquote> nesting
+# also unwrap correctly.
+campaigncreations_strip_layout_divs() {
+  LC_ALL=C perl -0e '
+    local $/; my $s = <STDIN>;
+    my (@stack, @kill);
+    while ($s =~ m{<div\b[^>]*>|</div>}gc) {
+      my ($tag, $start, $end) = ($&, $-[0], $+[0]);
+      if ($tag eq "</div>") {
+        my $opener = pop @stack;
+        next unless $opener;
+        push @kill, [$opener->[0], $opener->[1]], [$start, $end] if $opener->[2];
+      } else {
+        my $is_layout = (
+          $tag =~ m{\btext-align:center\b} ||
+          $tag =~ m{\bfloat:\s*(?:left|right)\b} ||
+          $tag =~ m{\balign="justify"}
+        ) ? 1 : 0;
+        push @stack, [$start, $end, $is_layout];
+      }
+    }
+    for my $k (sort { $b->[0] <=> $a->[0] } @kill) {
+      substr($s, $k->[0], $k->[1] - $k->[0]) = "";
+    }
+    print $s;
+  '
+}
+
 campaigncreations_strip_blockquote_div_wrapper() {
   # Iterate inside-out so nested quotes unwrap correctly. The tempered
   # subpattern forbids another <blockquote …><div> inside the matched span,
@@ -94,6 +255,28 @@ campaigncreations_strip_blockquote_div_wrapper() {
   # the outermost wrapper has been stripped.
   LC_ALL=C perl -0pe '
     1 while s{<blockquote(\s[^>]*)?><div>((?:(?!<blockquote(?:\s[^>]*)?><div>).)*?)</div></blockquote>}{<blockquote$1>$2</blockquote>}gs;
+  '
+}
+
+# Normalize schemeless <a href="www.…"> links by prepending http:// to the
+# URL so pandoc emits a proper Markdown link instead of leaving the <a> tag
+# as raw HTML (it cannot resolve a schemeless href). When the visible link
+# text equals the original href, the text is rewritten in lockstep so the
+# resulting Markdown is [http://…](http://…).
+campaigncreations_normalize_schemeless_links() {
+  LC_ALL=C perl -0pe '
+    s{<a\b([^>]*)>([^<]*)</a>}{
+      my ($attrs, $text) = ($1, $2);
+      if ($attrs =~ /\bhref="(www\.[^"]+)"/) {
+        my $url = $1;
+        my $new_url = "http://" . $url;
+        (my $new_attrs = $attrs) =~ s/\bhref="\Q$url\E"/href="$new_url"/;
+        my $new_text = ($text eq $url) ? $new_url : $text;
+        qq(<a$new_attrs>$new_text</a>);
+      } else {
+        $&;
+      }
+    }gse;
   '
 }
 
@@ -111,7 +294,10 @@ campaigncreations_normalize_img_attrs() {
 #   <em>     / <em class="text-italics">        → <i>…</i>
 #   <span style="text-decoration:underline">…</span>  → <u>…</u>
 #   <span style="color:…">…</span>              → unwrap (drop wrapper)
+#   <span style="font-size:…">…</span>          → unwrap (drop wrapper)
+#   <span style="line-height:…">…</span>        → unwrap (drop wrapper)
 #   <span class="abbc3_strike" …>…</span>       → unwrap (drop wrapper)
+#   <span class="glow" …>…</span>               → unwrap (drop wrapper)
 # Other <span> flavours (spoiler-title, responsive-hide, the s9e mediaembed
 # wrappers, etc.) are left alone. Span rewriting uses balanced span-depth
 # tracking so each </span> resolves to its matching opener.
@@ -129,13 +315,15 @@ text = sys.stdin.read()
 
 U_OPEN    = re.compile(r"<span style=\"text-decoration:underline\">")
 COLOR     = re.compile(r"<span style=\"color:[^\"]+\">")
+SIZE      = re.compile(r"<span style=\"(?:font-size|line-height):[^\"]+\">")
 STRIKE    = re.compile(r"<span\b[^>]*\bclass=\"abbc3_strike\"[^>]*>")
+GLOW      = re.compile(r"<span\b[^>]*\bclass=\"glow\"[^>]*>")
 SPAN_OPEN = re.compile(r"<span\b[^>]*>")
 SPAN_CLOSE= re.compile(r"</span>")
 
 def next_tag(s, i):
     m = None
-    for r in (U_OPEN, COLOR, STRIKE, SPAN_OPEN, SPAN_CLOSE):
+    for r in (U_OPEN, COLOR, SIZE, STRIKE, GLOW, SPAN_OPEN, SPAN_CLOSE):
         mm = r.search(s, i)
         if mm and (m is None or mm.start() < m[0].start()):
             m = (mm, r)
@@ -159,14 +347,18 @@ while True:
             out.append("</u>")
         elif k == "S":
             out.append(mm.group(0))
-        # COLOR and STRIKE drop the close
+        # COLOR, SIZE, STRIKE and GLOW drop the close
     elif kind is U_OPEN:
         stack.append("U")
         out.append("<u>")
     elif kind is COLOR:
         stack.append("C")
+    elif kind is SIZE:
+        stack.append("Z")
     elif kind is STRIKE:
         stack.append("K")
+    elif kind is GLOW:
+        stack.append("G")
     else:
         stack.append("S")
         out.append(mm.group(0))
@@ -174,7 +366,11 @@ sys.stdout.write("".join(out))
 '
 }
 
-# Pipeline filter applied after pandoc on each post's markdown.
+# Pipeline filter applied after pandoc on each post's markdown. Promotes
+# <div class="codebox"> blocks into triple-backtick fenced blocks, then
+# rewrites GFM autolinks (<URL> and <email>) to explicit [URL](URL) /
+# [email](mailto:email) form so they render as visible link text rather
+# than as bare autolinks.
 campaigncreations_post_markdown_fixes() {
   awk '
     /^<div class="codebox">$/ { print "```"; in_cb=1; saw_code=0; buf=""; next }
@@ -183,7 +379,10 @@ campaigncreations_post_markdown_fixes() {
     in_cb && saw_code         { buf=buf "\n"; next }
     in_cb                     { next }
     { print }
-  '
+  ' \
+    | sed -E \
+        -e 's#<(https?://[^>[:space:]]+)>#[\1](\1)#g' \
+        -e 's#<([A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]+)>#[\1](mailto:\1)#g'
 }
 
 parse_poll() {
@@ -451,8 +650,11 @@ thread_to_json() {
           | campaigncreations_pre_markdown_fixes "$post_id" \
           | campaigncreations_image_inclusions \
           | campaigncreations_strip_s9e_embeds \
+          | campaigncreations_convert_spoilers \
+          | campaigncreations_strip_layout_divs \
           | campaigncreations_strip_blockquote_div_wrapper \
           | sed 's/ class="postlink"//g' \
+          | campaigncreations_normalize_schemeless_links \
           | campaigncreations_normalize_img_attrs \
           | campaigncreations_canonicalize_inline_tags \
           | MARKUP_CONTEXT="post $post_id" normalize_underline_to_bold_italic \
