@@ -12,11 +12,44 @@ PY
 }
 
 asset_post_local_filename() {
-  local post_id="$1" kind="$2" url="$3" filename_hint="${4:-}" safe_filename
+  local post_id="$1" kind="$2" url="$3" filename_hint="${4:-}" safe_filename prefix
   [ -n "$filename_hint" ] || filename_hint="$(asset_url_basename "$url")"
   safe_filename="$(printf '%s' "$filename_hint" | sanitize_filepath)"
   [ -n "$safe_filename" ] || safe_filename="asset"
-  printf '%s-%s-%s-%s\n' "$post_id" "$kind" "$(asset_short_hash "$url")" "$safe_filename"
+  prefix="${post_id}-${kind}-$(asset_short_hash "$url")-"
+  safe_filename="$(asset_truncate_filename "$prefix" "$safe_filename")"
+  printf '%s%s\n' "$prefix" "$safe_filename"
+}
+
+# Truncates the given filename so that prefix+filename fits within the
+# cross-platform per-component limit of 255 bytes, preserving the
+# trailing extension where possible. The input is expected to have
+# already passed through sanitize_filepath (ASCII-only), so byte length
+# equals character length; the helper still uses surrogateescape so any
+# stray non-UTF-8 byte from a future caller never aborts the encoding.
+asset_truncate_filename() {
+  python3 - "$1" "$2" <<'PY'
+import os, sys
+MAX_BYTES = 255
+prefix, name = sys.argv[1], sys.argv[2]
+budget = MAX_BYTES - len(prefix.encode('utf-8', 'surrogateescape'))
+if budget < 1:
+    budget = 1
+name_b = name.encode('utf-8', 'surrogateescape')
+if len(name_b) <= budget:
+    sys.stdout.write(name)
+    sys.exit()
+stem, ext = os.path.splitext(name)
+ext_b = ext.encode('utf-8', 'surrogateescape')
+if len(ext_b) > 32:
+    ext_b = ext_b[:32]
+stem_budget = budget - len(ext_b)
+if stem_budget < 1:
+    out_b = name_b[:budget]
+else:
+    out_b = stem.encode('utf-8', 'surrogateescape')[:stem_budget] + ext_b
+sys.stdout.write(out_b.decode('utf-8', 'surrogateescape'))
+PY
 }
 
 asset_assets_relpath() {
