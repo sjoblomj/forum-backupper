@@ -38,16 +38,26 @@ class UrlCollector(HTMLParser):
         self.link_urls: list[str] = []
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        # HTMLParser already decodes character/entity refs in attribute
+        # values, so attr values are taken as-is. Calling html.unescape on
+        # them again would mis-decode legacy entities such as `&curren`
+        # inside query strings (e.g. `?action=view&current=…` becoming
+        # `?action=view¤t=…`).
         attr_map = {name.lower(): value for name, value in attrs if value is not None}
         if tag.lower() == "img" and attr_map.get("src"):
-            self.image_urls.append(html_lib.unescape(attr_map["src"]))
+            self.image_urls.append(attr_map["src"])
         if tag.lower() == "a" and attr_map.get("href"):
-            self.link_urls.append(html_lib.unescape(attr_map["href"]))
+            self.link_urls.append(attr_map["href"])
 
 if normalize_whitespace(markdown_text) == "":
     fail("markdown is empty")
 
 stray_tags = re.findall(r"<(?:[A-Za-z][^>\n]*|/[A-Za-z][^>\n]*|![^>\n]*)>", markdown_text)
+# GFM autolinks render <http://…>, <https://…>, <ftp://…> and <mailto:…>
+# as the angle-bracket form. Pandoc emits them whenever the visible link
+# text equals the href. They are valid markdown, not stray HTML.
+AUTOLINK_RE = re.compile(r"^(?:https?|ftp|mailto):", re.IGNORECASE)
+stray_tags = [tag for tag in stray_tags if not AUTOLINK_RE.match(tag[1:])]
 if stray_tags:
     seen = []
     for tag in stray_tags:
@@ -74,8 +84,18 @@ segments = [
 ]
 segments = [segment for segment in segments if segment]
 
+HR_LINE_RE = re.compile(r"^(?:-{3,}|\*{3,}|_{3,}|={3,})[ \t]*$", re.MULTILINE)
+HR_SEGMENT_RE = re.compile(r"^[-_=*]{4,}$")
+markdown_has_hr = bool(HR_LINE_RE.search(markdown_text))
+
 cursor = 0
 for segment in segments:
+    if HR_SEGMENT_RE.match(segment) and markdown_has_hr:
+        # Pandoc converts a long run of `-`/`=`/`_`/`*` between block
+        # boundaries into a markdown horizontal rule, which the plain
+        # renderer prints as a fixed-width 72-char dash line. Treat the
+        # segment as satisfied without advancing the cursor.
+        continue
     position = markdown_plain.find(segment, cursor)
     if position < 0:
         preview = segment if len(segment) <= 120 else segment[:117] + "..."
