@@ -145,6 +145,93 @@ campaigncreations_pre_markdown_fixes() {
       sed -e 's|<span style="text-decoration:underline"><strong class="text-strong"><br>||' \
           -e 's|Conversation between Arcturus Mengsk and Admiral Makarov Armani(You will see the admiral in the first mission of the Terran Campaign)</strong></span><br>|<br><span style="text-decoration:underline"><strong class="text-strong">Conversation between Arcturus Mengsk and Admiral Makarov Armani(You will see the admiral in the first mission of the Terran Campaign)</strong></span><br>|'
     ;;
+    62667)
+      sed -e 's|<sup style="vertical-align:super;font-size:smaller">th</sup>|th|'
+    ;;
+    9572)
+      sed -e 's|<sup style="vertical-align:super;font-size:smaller">2</sup>|^2|'
+    ;;
+    15107|15124)
+      sed -e 's|<sup style="vertical-align:super;font-size:smaller">To The Bitter End.</sup>|<em class="text-italics">To The Bitter End.</em>|'
+    ;;
+    52992|66905)
+      sed -e 's|^+ |- |g'
+    ;;
+    # Posts where leading "+ " / "- " on a line is authorial punctuation
+    # (pro/con bullets typed by the author), not a markdown list. Pandoc
+    # would otherwise emit them un-escaped and any GFM renderer would
+    # reparse them as list items. Handled in
+    # campaigncreations_post_markdown_fixes by escaping the marker in
+    # the produced markdown ("\+ " / "\- "), which renders back to
+    # literal "+ " / "- " in plain text without triggering list parsing.
+    64132)
+      sed -e 's|<bdo dir="rtl"></bdo>||'
+    ;;
+    44893)
+      # Patch-notes post authored as a flat <br>-delimited dump with
+      # hand-typed bullet markers and four section labels. Reconstructs
+      # the implied structure into proper HTML so pandoc can render it:
+      #   "General" / "Balance" / "StarCraft II Editor" / "Bug Fixes"
+      #     → <h2>
+      #   "* "  (any leading whitespace) → <ul> level 1
+      #   "o "                            → <ul> level 2
+      #   "+ "                            → <ul> level 3
+      #   "# "                            → folded into the previous list
+      #                                     item as " (text)" — appears
+      #                                     only once in this post
+      python3 -c '
+import re, sys
+text = sys.stdin.read()
+HEADINGS = {"General", "Balance", "StarCraft II Editor", "Bug Fixes"}
+LEVEL = {"*": 1, "o": 2, "+": 3, "#": 4}
+items = []
+for raw in re.split(r"<br\s*/?>", text):
+    line = raw.strip()
+    if not line:
+        continue
+    m = re.match(r"^([*o+#])\s+(.*)$", line, re.DOTALL)
+    if m:
+        items.append(("list", LEVEL[m.group(1)], m.group(2).strip()))
+    elif line in HEADINGS:
+        items.append(("heading", line))
+    else:
+        items.append(("para", line))
+collapsed = []
+for it in items:
+    if it[0] == "list" and it[1] == 4:
+        for j in range(len(collapsed) - 1, -1, -1):
+            if collapsed[j][0] == "list":
+                old = collapsed[j]
+                collapsed[j] = ("list", old[1], old[2] + " (" + it[2] + ")")
+                break
+        else:
+            collapsed.append(("para", it[2]))
+    else:
+        collapsed.append(it)
+out, depth = [], 0
+for it in collapsed:
+    if it[0] == "heading":
+        while depth > 0:
+            out.append("</li></ul>"); depth -= 1
+        out.append("<h2>" + it[1] + "</h2>")
+    elif it[0] == "para":
+        while depth > 0:
+            out.append("</li></ul>"); depth -= 1
+        out.append("<p>" + it[1] + "</p>")
+    else:
+        target, body = it[1], it[2]
+        while depth > target:
+            out.append("</li></ul>"); depth -= 1
+        if depth == target:
+            out.append("</li>")
+        while depth < target:
+            out.append("<ul>"); depth += 1
+        out.append("<li>" + body)
+while depth > 0:
+    out.append("</li></ul>"); depth -= 1
+sys.stdout.write("".join(out))
+'
+    ;;
     *)  cat ;;
   esac
 }
@@ -214,10 +301,158 @@ campaigncreations_convert_spoilers() {
   '
 }
 
+# Rewrite the four other phpBB / CC "titled box" widgets into the same
+# bold-title + blockquote shape that campaigncreations_convert_spoilers
+# emits. Uses a depth-aware <div> walker so nested boxes (and boxes whose
+# body contains unrelated nested <div>s) are matched on the actual outer
+# close rather than the first stray </div> inside the body.
+# Handled wrappers:
+#   * <div class="spoilwrapper"><div class="spoiltitle">…</div>
+#     <div class="spoilcontent">BODY</div></div>
+#       (alternate phpBB spoiler; the title button text is dropped and a
+#        literal "Spoiler" label is emitted to match the canonical shape)
+#   * <div class="offtopic"><div class="offtopic_title">TITLE</div>
+#     <div class="offtopic_text">BODY</div></div>
+#   * <div class="hidebox hidebox_hidden">
+#       <div class="hidebox_title hidebox_hidden">TITLE</div>
+#       <div class="hidebox_hidden">BODY</div></div>
+#   * Legacy CC dark-blue spoiler box
+#     <div style="…background-color:#0a1832…">
+#       <div style="text-transform:uppercase;border-bottom:1px solid #24488c…">
+#         <span onclick="…toggle…"></span><b>Spoiler: </b><a href="#">show</a></div>
+#       <div class="quotecontent"><div style="display:none">BODY</div></div>
+#     </div>
+campaigncreations_convert_boxed_content() {
+  python3 -c '
+import re, sys
+text = sys.stdin.read()
+
+DIV_OPEN_ANY = re.compile(r"<div\b[^>]*>")
+SPOILWRAP_RE = re.compile(r"<div\s+class=\"spoilwrapper\"[^>]*>")
+OFFTOPIC_RE  = re.compile(r"<div\s+class=\"offtopic\"[^>]*>")
+HIDEBOX_RE   = re.compile(r"<div\s+class=\"hidebox\s+hidebox_hidden\">")
+LEGACY_RE    = re.compile(r"<div\s+style=\"[^\"]*\bbackground-color:#0a1832\b[^\"]*\">")
+
+OPENERS = [
+    ("spoilwrap", SPOILWRAP_RE),
+    ("offtopic",  OFFTOPIC_RE),
+    ("hidebox",   HIDEBOX_RE),
+    ("legacy",    LEGACY_RE),
+]
+
+def balanced_div_end(s, start):
+    m = DIV_OPEN_ANY.match(s, start)
+    if not m:
+        return -1
+    pos = m.end()
+    depth = 1
+    while pos < len(s):
+        if s.startswith("</div>", pos):
+            depth -= 1
+            pos += 6
+            if depth == 0:
+                return pos
+            continue
+        mo = DIV_OPEN_ANY.match(s, pos)
+        if mo:
+            depth += 1
+            pos = mo.end()
+            continue
+        pos += 1
+    return -1
+
+def extract_child(inner, opener_re):
+    pos = 0
+    while pos < len(inner) and inner[pos].isspace():
+        pos += 1
+    m = opener_re.match(inner, pos)
+    if not m:
+        return None
+    end = balanced_div_end(inner, m.start())
+    if end < 0:
+        return None
+    return (inner[m.end():end-6], end)
+
+SPOILTITLE_RE   = re.compile(r"<div\s+class=\"spoiltitle\"[^>]*>")
+SPOILCONTENT_RE = re.compile(r"<div\s+class=\"spoilcontent\"[^>]*>")
+OFFTOPIC_TITLE  = re.compile(r"<div\s+class=\"offtopic_title\"[^>]*>")
+OFFTOPIC_TEXT   = re.compile(r"<div\s+class=\"offtopic_text\"[^>]*>")
+HIDEBOX_TITLE   = re.compile(r"<div\s+class=\"hidebox_title\s+hidebox_hidden\">")
+HIDEBOX_BODY    = re.compile(r"<div\s+class=\"hidebox_hidden\">")
+LEGACY_TITLE    = re.compile(r"<div\s+style=\"[^\"]*\btext-transform:uppercase;border-bottom:1px\s+solid\s+#24488c\b[^\"]*\">")
+QUOTECONTENT    = re.compile(r"<div\s+class=\"quotecontent\">")
+DISPLAY_NONE    = re.compile(r"<div\s+style=\"display:none\">")
+
+def emit_box(title, body):
+    if not title.rstrip().endswith(":"):
+        title = title.rstrip() + ":"
+    return ("<p><strong class=\"text-strong\">" + title +
+            "</strong></p><blockquote>" + body + "</blockquote>")
+
+def transform(name, inner):
+    if name == "spoilwrap":
+        t = extract_child(inner, SPOILTITLE_RE)
+        if not t: return None
+        c = extract_child(inner[t[1]:], SPOILCONTENT_RE)
+        if not c: return None
+        return emit_box("Spoiler", c[0])
+    if name == "offtopic":
+        t = extract_child(inner, OFFTOPIC_TITLE)
+        if not t: return None
+        title = t[0].strip() or "Off topic"
+        c = extract_child(inner[t[1]:], OFFTOPIC_TEXT)
+        if not c: return None
+        return emit_box(title, c[0])
+    if name == "hidebox":
+        t = extract_child(inner, HIDEBOX_TITLE)
+        if not t: return None
+        title = t[0].strip() or "Hidden Content"
+        c = extract_child(inner[t[1]:], HIDEBOX_BODY)
+        if not c: return None
+        return emit_box(title, c[0])
+    if name == "legacy":
+        t = extract_child(inner, LEGACY_TITLE)
+        if not t: return None
+        q = extract_child(inner[t[1]:], QUOTECONTENT)
+        if not q: return None
+        d = extract_child(q[0], DISPLAY_NONE)
+        if not d: return None
+        return emit_box("Spoiler", d[0])
+    return None
+
+def process(s):
+    out = []
+    i = 0
+    while i < len(s):
+        best = None
+        for name, pat in OPENERS:
+            m = pat.search(s, i)
+            if m and (best is None or m.start() < best[0].start()):
+                best = (m, name)
+        if not best:
+            out.append(s[i:])
+            break
+        m, name = best
+        out.append(s[i:m.start()])
+        end = balanced_div_end(s, m.start())
+        if end < 0:
+            out.append(s[m.start()])
+            i = m.start() + 1
+            continue
+        inner = process(s[m.end():end-6])
+        rep = transform(name, inner)
+        out.append(rep if rep is not None else s[m.start():m.end()] + inner + "</div>")
+        i = end
+    return "".join(out)
+
+sys.stdout.write(process(text))
+'
+}
+
 # Unwrap layout-only <div> wrappers that GFM cannot represent, keeping the
 # inner content but discarding the wrapper itself (pandoc would otherwise
 # leave the raw <div> tags in the output). Currently handles:
-#   <div style="text-align:center">…</div>
+#   <div style="text-align:center|left|right">…</div>
 #   <div style="float:left|right…">…</div>
 #   <div align="justify">…</div>
 # Depth-aware so wrappers that contain other <div>/<blockquote> nesting
@@ -234,7 +469,7 @@ campaigncreations_strip_layout_divs() {
         push @kill, [$opener->[0], $opener->[1]], [$start, $end] if $opener->[2];
       } else {
         my $is_layout = (
-          $tag =~ m{\btext-align:center\b} ||
+          $tag =~ m{\btext-align:\s*(?:center|left|right)\b} ||
           $tag =~ m{\bfloat:\s*(?:left|right)\b} ||
           $tag =~ m{\balign="justify"}
         ) ? 1 : 0;
@@ -246,6 +481,64 @@ campaigncreations_strip_layout_divs() {
     }
     print $s;
   '
+}
+
+# Replace <div class="inline-attachment"><!-- iaN -->FILENAME<!-- iaN --></div>
+# placeholders in the post body with a "[ATTACHMENT: FILENAME]" tombstone.
+# phpBB renders these as bookended comment markers around a filename
+# string; when the scrape was made without download permissions the
+# surrounding download anchor is absent, so the div carries no
+# information beyond the filename. The filenames themselves are also
+# captured separately by campaigncreations_extract_inline_attachments_json
+# and exposed on the post object as content.attachments, but a marker
+# is left inline so readers can see where the author placed each
+# attachment within the post. The <em class="text-italics"> wrapper is
+# the converter's canonical italic form (see
+# campaigncreations_canonicalize_inline_tags) and is later folded into
+# <i>...</i> before pandoc renders it as italic markdown.
+campaigncreations_strip_inline_attachments() {
+  LC_ALL=C perl -0pe '
+    s{<div\s+class="inline-attachment">\s*<!--\s*ia\d+\s*-->\s*([^<]*?)\s*<!--\s*ia\d+\s*-->\s*</div>}{<em class="text-italics">[ATTACHMENT: $1]</em>}gs;
+  '
+}
+
+# Scan raw post HTML for inline-attachment placeholders and emit a JSON
+# array matching the shape used elsewhere (see staredit attachments):
+#   {filename_orig, filename_disk, url, hits, size}
+# Only filename_orig is populated; the other fields are null because
+# the campaigncreations scrape lacks download permissions and the
+# usual attachbox <a href="./download/file.php?id=…"> markup is
+# replaced by a "no permission" notice. Entries are deduplicated by
+# the upload-order index parsed from <!-- iaN --> and sorted ascending
+# by that index, so the output reflects the post's stored attachment
+# order rather than the author's inline-display order.
+campaigncreations_extract_inline_attachments_json() {
+  python3 -c '
+import json, re, sys
+
+html = sys.stdin.read()
+pat = re.compile(
+    r"<div\s+class=\"inline-attachment\">\s*"
+    r"<!--\s*ia(\d+)\s*-->"
+    r"([^<]*)"
+    r"<!--\s*ia\d+\s*-->\s*"
+    r"</div>",
+    re.DOTALL,
+)
+seen = {}
+for m in pat.finditer(html):
+    idx = int(m.group(1))
+    name = m.group(2).strip()
+    if idx in seen:
+        continue
+    seen[idx] = name
+items = [
+    {"filename_orig": seen[k], "filename_disk": None,
+     "url": None, "hits": None, "size": None}
+    for k in sorted(seen)
+]
+json.dump(items, sys.stdout)
+'
 }
 
 campaigncreations_strip_blockquote_div_wrapper() {
@@ -296,11 +589,20 @@ campaigncreations_normalize_img_attrs() {
 #   <span style="color:…">…</span>              → unwrap (drop wrapper)
 #   <span style="font-size:…">…</span>          → unwrap (drop wrapper)
 #   <span style="line-height:…">…</span>        → unwrap (drop wrapper)
+#   <span style="font-family:…">…</span>        → unwrap (drop wrapper)
+#   <span style="filter:Glow(…)…">…</span>      → unwrap (drop wrapper)
+#   <span style="filter:shadow(…)…">…</span>    → unwrap (drop wrapper)
 #   <span class="abbc3_strike" …>…</span>       → unwrap (drop wrapper)
 #   <span class="glow" …>…</span>               → unwrap (drop wrapper)
-# Other <span> flavours (spoiler-title, responsive-hide, the s9e mediaembed
-# wrappers, etc.) are left alone. Span rewriting uses balanced span-depth
-# tracking so each </span> resolves to its matching opener.
+#   <span class="responsive-hide">…</span>      → unwrap (drop wrapper)
+#   <span class="shadow" …>…</span>             → unwrap (drop wrapper)
+#   <span class="blur" …>…</span>               → unwrap (drop wrapper)
+#   <span class="mention">…</span>              → unwrap (drop wrapper)
+#   <span class="fadeEffect">…</span>           → unwrap (drop wrapper)
+#   <span dir="rtl">…</span>                    → unwrap (drop wrapper)
+# Other <span> flavours (spoiler-title, the s9e mediaembed wrappers, etc.)
+# are left alone. Span rewriting uses balanced span-depth tracking so each
+# </span> resolves to its matching opener.
 campaigncreations_canonicalize_inline_tags() {
   sed -E '
     s#<strong class="text-strong">#<b>#g
@@ -318,12 +620,20 @@ COLOR     = re.compile(r"<span style=\"color:[^\"]+\">")
 SIZE      = re.compile(r"<span style=\"(?:font-size|line-height):[^\"]+\">")
 STRIKE    = re.compile(r"<span\b[^>]*\bclass=\"abbc3_strike\"[^>]*>")
 GLOW      = re.compile(r"<span\b[^>]*\bclass=\"glow\"[^>]*>")
+UNWRAP    = re.compile(
+    r"<span\b[^>]*(?:"
+    r"\bclass=\"(?:responsive-hide|shadow|blur|mention|fadeEffect)\b[^\"]*\""
+    r"|\bstyle=\"[^\"]*\bfont-family:"
+    r"|\bstyle=\"[^\"]*\bfilter:\s*(?:Glow|shadow)\b"
+    r"|\bdir=\"rtl\""
+    r")[^>]*>"
+)
 SPAN_OPEN = re.compile(r"<span\b[^>]*>")
 SPAN_CLOSE= re.compile(r"</span>")
 
 def next_tag(s, i):
     m = None
-    for r in (U_OPEN, COLOR, SIZE, STRIKE, GLOW, SPAN_OPEN, SPAN_CLOSE):
+    for r in (U_OPEN, COLOR, SIZE, STRIKE, GLOW, UNWRAP, SPAN_OPEN, SPAN_CLOSE):
         mm = r.search(s, i)
         if mm and (m is None or mm.start() < m[0].start()):
             m = (mm, r)
@@ -347,7 +657,7 @@ while True:
             out.append("</u>")
         elif k == "S":
             out.append(mm.group(0))
-        # COLOR, SIZE, STRIKE and GLOW drop the close
+        # COLOR, SIZE, STRIKE, GLOW and UNWRAP drop the close
     elif kind is U_OPEN:
         stack.append("U")
         out.append("<u>")
@@ -359,6 +669,8 @@ while True:
         stack.append("K")
     elif kind is GLOW:
         stack.append("G")
+    elif kind is UNWRAP:
+        stack.append("X")
     else:
         stack.append("S")
         out.append(mm.group(0))
@@ -371,18 +683,72 @@ sys.stdout.write("".join(out))
 # rewrites GFM autolinks (<URL> and <email>) to explicit [URL](URL) /
 # [email](mailto:email) form so they render as visible link text rather
 # than as bare autolinks.
+#
+# Codeboxes that survived inside a quoted reply (pandoc renders the
+# enclosing <blockquote> as "> " prefixes) are handled too: the awk picks
+# up the prefix on the opening <div class="codebox"> line and re-emits it
+# on every line of the fenced block, so the code stays nested inside the
+# blockquote in the output.
+#
+# A trailing per-post case escapes leading "+ " / "- " on lines for
+# posts where the author used those characters as inline punctuation
+# rather than as bullet-list markers. The escape ("\+ " / "\- ")
+# survives in the markdown source and renders back to literal "+ " /
+# "- " in plain text without triggering list parsing.
 campaigncreations_post_markdown_fixes() {
+  local post_id="$1"
   awk '
-    /^<div class="codebox">$/ { print "```"; in_cb=1; saw_code=0; buf=""; next }
-    in_cb && /^<\/div>$/      { print "```"; in_cb=0; buf=""; next }
-    in_cb && /^    /          { saw_code=1; printf "%s", buf; buf=""; print substr($0,5); next }
-    in_cb && saw_code         { buf=buf "\n"; next }
-    in_cb                     { next }
-    { print }
+    {
+      line = $0
+      if (match(line, /^> /)) {
+        prefix   = "> "
+        rest_str = substr(line, 3)
+      } else if (line == ">") {
+        prefix   = ">"
+        rest_str = ""
+      } else {
+        prefix   = ""
+        rest_str = line
+      }
+
+      if (!in_cb && rest_str == "<div class=\"codebox\">") {
+        cb_prefix = prefix
+        print cb_prefix "```"
+        in_cb = 1; saw_code = 0; buf = ""
+        next
+      }
+      if (in_cb && rest_str == "</div>") {
+        print cb_prefix "```"
+        in_cb = 0; buf = ""
+        next
+      }
+      if (in_cb && match(rest_str, /^    /)) {
+        saw_code = 1
+        printf "%s", buf
+        buf = ""
+        print cb_prefix substr(rest_str, 5)
+        next
+      }
+      if (in_cb && saw_code) {
+        buf = buf cb_prefix "\n"
+        next
+      }
+      if (in_cb) { next }
+      print
+    }
   ' \
     | sed -E \
         -e 's#<(https?://[^>[:space:]]+)>#[\1](\1)#g' \
-        -e 's#<([A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]+)>#[\1](mailto:\1)#g'
+        -e 's#<([A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]+)>#[\1](mailto:\1)#g' \
+    | { case "$post_id" in
+          43751|43754|55872|50708|36612)
+            sed -E 's/^([+-]) /\\\1 /'
+          ;;
+          *)
+            cat
+          ;;
+        esac
+      }
 }
 
 parse_poll() {
@@ -646,12 +1012,16 @@ thread_to_json() {
         content="$(printf '%s' "$content" | tr '\002' '\n')"
         signature="$(printf '%s' "$signature" | tr '\002' '\n')"
 
+        attachments_json="$(printf '%s' "$content" | campaigncreations_extract_inline_attachments_json)"
+
         markdown="$(printf '%s' "$content" \
           | campaigncreations_pre_markdown_fixes "$post_id" \
           | campaigncreations_image_inclusions \
           | campaigncreations_strip_s9e_embeds \
           | campaigncreations_convert_spoilers \
+          | campaigncreations_convert_boxed_content \
           | campaigncreations_strip_layout_divs \
+          | campaigncreations_strip_inline_attachments \
           | campaigncreations_strip_blockquote_div_wrapper \
           | sed 's/ class="postlink"//g' \
           | campaigncreations_normalize_schemeless_links \
@@ -659,7 +1029,7 @@ thread_to_json() {
           | campaigncreations_canonicalize_inline_tags \
           | MARKUP_CONTEXT="post $post_id" normalize_underline_to_bold_italic \
           | pandoc --from=html --to=gfm --wrap=none \
-          | campaigncreations_post_markdown_fixes)"
+          | campaigncreations_post_markdown_fixes "$post_id")"
 
         content_media_json="$(printf '%s' "$markdown" | extract_content_media_json)"
 
@@ -689,11 +1059,12 @@ thread_to_json() {
           --arg edit_author    "$edit_author"     \
           --arg edit_reason    "$edit_reason"     \
           --argjson content_media "$content_media_json" \
+          --argjson attachments   "$attachments_json"   \
           '{post: {id:$pid, num:$pnum, url:$purl},
             timestamp: {orig:$timestamp_orig, iso8601:$timestamp},
             author: {name:$author, profile_id:$author_id, rank:$rank, avatar_url:$avatar_url,
                      location:$location, total_posts:$total_posts, signature:$signature},
-            content: {orig:$content, markdown:$markdown, images:$content_media.images, links:$content_media.links,
+            content: {orig:$content, markdown:$markdown, images:$content_media.images, links:$content_media.links, attachments:$attachments,
               edited: (if $edit_author != "" then {count: ($edit_count | tonumber), timestamp: {orig: $edit_ts_orig, iso8601: $edit_ts}, editor: $edit_author, reason: (if $edit_reason != "" then $edit_reason else null end)} else null end)}}'
 
         rm -f "$_cf" "$_mf"

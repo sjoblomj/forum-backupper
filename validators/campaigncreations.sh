@@ -10,12 +10,25 @@ validator_prepare_html_for_post() {
     #   validator_prepare_html_for_post_default "$post_id" \
     #   | sed -e 's|old raw-html fragment|expected validation text|g'
     # ;;
+    44893)
+      # Mirrors the converter's per-post fix in
+      # campaigncreations_pre_markdown_fixes: hand-typed bullet markers
+      # (* / o / + / #) at the start of each <br>-delimited line are
+      # stripped from the raw HTML so the in-order text-segment check
+      # does not look for marker prefixes that the converter has
+      # rewritten into proper <ul>/<li> nesting.
+      validator_prepare_html_for_post_default "$post_id" \
+        | LC_ALL=C perl -0pe 's{(<br\s*/?>)\s*[*o+#]\s+}{$1}gs;'
+    ;;
     *)
       validator_prepare_html_for_post_default "$post_id"
     ;;
   esac \
   | sed -e 's|\[imgwh [0-9]*x[0-9]*\]<a href="\([^"]*\)" class="postlink">[^<]*</a>\[/imgwh\]|<img src="\1" />|g' \
         -e 's|\[imgwh [0-9]*x[0-9]*\]<*\([^\[>]*\)>*\[/imgwh\]|<img src="\1" />|g' \
+  | LC_ALL=C perl -0pe '
+      s{<div\s+class="inline-attachment">\s*<!--\s*ia\d+\s*-->[^<]*<!--\s*ia\d+\s*-->\s*</div>\s*}{}gs;
+    ' \
   | LC_ALL=C perl -0e '
       local $/; my $s = <STDIN>;
       my (@stack, @kill);
