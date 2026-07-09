@@ -52,7 +52,22 @@ class UrlCollector(HTMLParser):
 if normalize_whitespace(markdown_text) == "":
     fail("markdown is empty")
 
-stray_tags = re.findall(r"<(?:[A-Za-z][^>\n]*|/[A-Za-z][^>\n]*|![^>\n]*)>", markdown_text)
+# Strip GFM fenced code blocks and inline code spans before scanning for
+# stray HTML tags. Code regions are allowed to contain literal angle-bracket
+# tokens (e.g. C/C++ include headers like <stdio.h>) that aren't HTML.
+# The fence regex also handles fenced blocks nested inside blockquotes,
+# where every fence/body line is prefixed with a repeated "> " quote
+# marker; a backreference enforces that the closing fence shares the
+# same prefix as the opening one.
+def strip_code_regions(text: str) -> str:
+    text = re.sub(r"(?ms)^((?:> )*)```.*?^\1```\s*$", "", text)
+    text = re.sub(r"`[^`\n]*`", "", text)
+    return text
+
+stray_tags = re.findall(
+    r"<(?:[A-Za-z][^>\n]*|/[A-Za-z][^>\n]*|![^>\n]*)>",
+    strip_code_regions(markdown_text),
+)
 # GFM autolinks render <http://…>, <https://…>, <ftp://…> and <mailto:…>
 # as the angle-bracket form. Pandoc emits them whenever the visible link
 # text equals the href. They are valid markdown, not stray HTML.
@@ -122,9 +137,35 @@ if messages:
 PY
 }
 
+# Emits a stderr WARNING line for every URL in the converted page.json
+# that contains a literal or percent-encoded "[" / "]" — typically a sign
+# that a BBCode tag (e.g. [url], [/img], [b]) leaked into an href/src/
+# attachment URL during conversion. Repairs are handled post-by-post in
+# each adapter's pre-markdown fixups; this surface only flags them so new
+# cases stay visible. Non-fatal: validate_page_json_file's pass/fail
+# outcome is unaffected.
+warn_bracketed_urls_in_page_json() {
+  local json_file="$1"
+  jq -r --arg f "$json_file" '
+    def has_brackets: test("[\\[\\]]|%5[bd]"; "i");
+    .posts[]
+    | select(.post.missing != true)
+    | .post.id as $pid
+    | (
+        ((.author.avatar_url? // empty)   | select(has_brackets) | "avatar_url \(.)"),
+        (.content.images[]?               | select(has_brackets) | "image \(.)"),
+        (.content.links[]?                | select(has_brackets) | "link \(.)"),
+        (.content.attachments[]?.url      | select(has_brackets) | "attachment \(.)")
+      )
+    | "\($f) post \($pid): WARNING: URL contains '"'"'['"'"' or '"'"']'"'"': \(.)"
+  ' "$json_file" >&2
+}
+
 validate_page_json_file() {
   local json_file="$1"
   local rows_file post_count failed post_id orig markdown _hf _mf
+
+  warn_bracketed_urls_in_page_json "$json_file"
 
   rows_file="$(mktemp)"
   if ! jq -c '.posts[] | select(.post.missing != true) | {post_id: .post.id, orig: .content.orig, markdown: .content.markdown}' "$json_file" > "$rows_file"; then
@@ -194,8 +235,11 @@ run_validate_mode() {
     else
       failed=1
       printf ' - \033[31mERROR\033[0m\n'
-      cat "$err_file" >&2
     fi
+    # Always surface anything the validator wrote to stderr: WARNING
+    # lines (e.g. from warn_bracketed_urls_in_page_json) are informative
+    # and must remain visible even when the file otherwise validates OK.
+    [ -s "$err_file" ] && cat "$err_file" >&2
     rm -f "$err_file"
   done < <(find "$OUTPUT_DIR" -type f -name 'page.json' -print0)
 
