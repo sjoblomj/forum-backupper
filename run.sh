@@ -114,6 +114,7 @@ case "$MODE" in
   sync-assets)
     source "./lib/common.sh"
     source "./lib/assets.sh"
+    [ -f "./adapters/$ADAPTER.sh" ] && source "./adapters/$ADAPTER.sh"
     run_sync_assets_mode
   ;;
 esac

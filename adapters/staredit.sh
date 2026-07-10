@@ -88,3 +88,28 @@ parse_thread_total_pages() {
   | awk '{print $1 + 1}' \
   || true
 }
+
+# Route author avatars under assets/avatars/<profile_id>/ using the
+# query-suffixed filename produced by asset_assets_relpath.
+adapter_avatar_target_relpath() {
+  local post_id="$1" profile_id="$2" url="$3" basename
+  [ -n "$profile_id" ] || return 0
+  basename="$(asset_url_filename_with_query "$url")"
+  printf 'assets/avatars/%s/%s\n' "$profile_id" "$basename"
+}
+
+# Forum-served images live under /skins/global_images/smilies/ (smiley
+# graphics) and /skins/ranks/ (rank icons). Deduplicate each under its
+# own assets/ subtree so we do not copy them into every page directory
+# that uses them. Other content images fall back to post-local handling.
+adapter_image_target_relpath() {
+  local post_id="$1" url="$2" relpath
+  if relpath="$(asset_relpath_after_segment "$url" assets/smileys smileys smilies 2>/dev/null)"; then
+    printf '%s\n' "$relpath"
+    return 0
+  fi
+  if relpath="$(asset_relpath_after_segment "$url" assets/ranks ranks 2>/dev/null)"; then
+    printf '%s\n' "$relpath"
+    return 0
+  fi
+}

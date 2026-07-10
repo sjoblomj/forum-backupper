@@ -87,3 +87,22 @@ parse_thread_total_pages() {
   | tail -1 \
   || true
 }
+
+# Route author avatars under assets/avatars/<profile_id>/ using the
+# query-suffixed filename produced by asset_assets_relpath. phpBB's
+# download/file.php?avatar=<id>.<ext> form yields a stable basename
+# per user without colliding across profiles.
+adapter_avatar_target_relpath() {
+  local post_id="$1" profile_id="$2" url="$3" basename
+  [ -n "$profile_id" ] || return 0
+  basename="$(asset_url_filename_with_query "$url")"
+  printf 'assets/avatars/%s/%s\n' "$profile_id" "$basename"
+}
+
+# Keep content images post-local: this forum has no consistent shared
+# smiley host worth deduplicating, and the inline images come from a
+# wide variety of external sources whose paths are not relevant to
+# the backup layout.
+adapter_image_target_relpath() {
+  :
+}

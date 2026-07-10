@@ -89,6 +89,54 @@ asset_resolve_url() {
   esac
 }
 
+# Emits the final path segment that asset_assets_relpath would produce
+# for the given URL (i.e. the same query-suffixed, sanitized basename),
+# stripped of the leading "assets/<host>/<dirs>/" prefix. Used by
+# adapter avatar hooks that want the existing filename convention but
+# rooted under a different directory.
+asset_url_filename_with_query() {
+  local relpath
+  relpath="$(asset_assets_relpath "$1")"
+  printf '%s\n' "${relpath##*/}"
+}
+
+# If the path of the given URL contains any of the listed marker
+# segments (matched case-insensitively), prints "<root>/<sanitized
+# remainder>" where the remainder is everything after the first marker
+# hit. Returns 1 (and prints nothing) when no marker matches or the
+# marker is the last segment. Sanitization mirrors asset_assets_relpath.
+asset_relpath_after_segment() {
+  python3 - "$@" <<'PY'
+import re, sys, urllib.parse
+url, root, *markers = sys.argv[1:]
+parsed = urllib.parse.urlparse(url)
+parts = [urllib.parse.unquote(p) for p in parsed.path.split('/') if p]
+
+def sanitize(segment: str) -> str:
+    segment = segment.replace("\r", "").replace("/", "-")
+    return re.sub(r'[<>:"\\|?*]', '_', segment)
+
+markers_lc = {m.lower() for m in markers}
+idx = next((i for i, p in enumerate(parts) if p.lower() in markers_lc), None)
+if idx is None or idx + 1 >= len(parts):
+    sys.exit(1)
+
+print('/'.join([root] + [sanitize(p) for p in parts[idx + 1:]]))
+PY
+}
+
+# Default per-adapter hooks. Adapters may override these to redirect
+# assets into a shared layout under $OUTPUT_DIR/assets. Both return a
+# path relative to $OUTPUT_DIR (no leading slash), or empty to fall
+# back to the default storage classification handled by
+# sync_assets_page_json_file.
+adapter_avatar_target_relpath() {
+  :
+}
+adapter_image_target_relpath() {
+  :
+}
+
 asset_file_looks_like_image() {
   python3 - "$1" <<'PY'
 import sys
@@ -150,8 +198,8 @@ asset_download_if_missing() {
 }
 
 sync_assets_page_json_file() {
-  local json_file="$1" page_dir rows_file row post_id kind raw_url filename_orig filename_disk storage expects_image
-  local target_name target_path resolved_url relpath
+  local json_file="$1" page_dir rows_file row post_id kind raw_url profile_id filename_orig filename_disk storage expects_image
+  local target_name target_path resolved_url relpath hook_relpath
 
   [ -f "$json_file" ] || {
     echo "Page JSON not found: $json_file" >&2
@@ -165,10 +213,10 @@ sync_assets_page_json_file() {
   if ! jq -c '
     .posts[] as $post
     | (if ($post.author.avatar_url // "") != "" then
-         {post_id:$post.post.id, kind:"avatar", url:$post.author.avatar_url, filename_orig:"", filename_disk:"", storage:"assets", expects_image:1}
+         {post_id:$post.post.id, kind:"avatar", url:$post.author.avatar_url, profile_id:($post.author.profile_id // ""), filename_orig:"", filename_disk:"", storage:"assets", expects_image:1}
        else empty end),
-      ($post.content.images[]? | {post_id:$post.post.id, kind:"image", url:., filename_orig:"", filename_disk:"", storage:(if startswith("/") then "assets" else "post" end), expects_image:1}),
-      ($post.content.attachments[]? | {post_id:$post.post.id, kind:"attachment", url:.url, filename_orig:(.filename_orig // ""), filename_disk:(.filename_disk // ""), storage:"post", expects_image:0})
+      ($post.content.images[]? | {post_id:$post.post.id, kind:"image", url:., profile_id:"", filename_orig:"", filename_disk:"", storage:(if startswith("/") then "assets" else "post" end), expects_image:1}),
+      ($post.content.attachments[]? | {post_id:$post.post.id, kind:"attachment", url:.url, profile_id:"", filename_orig:(.filename_orig // ""), filename_disk:(.filename_disk // ""), storage:"post", expects_image:0})
   ' "$json_file" > "$rows_file"; then
     rm -f "$rows_file"
     echo "Invalid page JSON: $json_file" >&2
@@ -180,29 +228,43 @@ sync_assets_page_json_file() {
     post_id="$(printf '%s' "$row" | jq -r '.post_id')"
     kind="$(printf '%s' "$row" | jq -r '.kind')"
     raw_url="$(printf '%s' "$row" | jq -r '.url')"
+    profile_id="$(printf '%s' "$row" | jq -r '.profile_id')"
     filename_orig="$(printf '%s' "$row" | jq -r '.filename_orig')"
     filename_disk="$(printf '%s' "$row" | jq -r '.filename_disk')"
     storage="$(printf '%s' "$row" | jq -r '.storage')"
     expects_image="$(printf '%s' "$row" | jq -r '.expects_image')"
 
-    case "$storage" in
-      post)
-        if [ "$kind" = "attachment" ] && [ -n "$filename_disk" ]; then
-          target_name="$filename_disk"
-        else
-          target_name="$(asset_post_local_filename "$post_id" "$kind" "$raw_url" "$filename_orig")"
-        fi
-        target_path="$page_dir/$target_name"
-      ;;
-      assets)
-        relpath="$(asset_assets_relpath "$raw_url")"
-        target_path="$OUTPUT_DIR/$relpath"
-      ;;
-      *)
-        asset_warn "unknown asset storage type '$storage' for $json_file post $post_id"
-        continue
-      ;;
+    # Adapters may redirect avatar and image assets into a shared
+    # layout under $OUTPUT_DIR/assets. The hook returns a relpath or
+    # empty; an empty result falls through to the default routing.
+    hook_relpath=""
+    case "$kind" in
+      avatar) hook_relpath="$(adapter_avatar_target_relpath "$post_id" "$profile_id" "$raw_url")" ;;
+      image)  hook_relpath="$(adapter_image_target_relpath  "$post_id" "$raw_url")" ;;
     esac
+
+    if [ -n "$hook_relpath" ]; then
+      target_path="$OUTPUT_DIR/$hook_relpath"
+    else
+      case "$storage" in
+        post)
+          if [ "$kind" = "attachment" ] && [ -n "$filename_disk" ]; then
+            target_name="$filename_disk"
+          else
+            target_name="$(asset_post_local_filename "$post_id" "$kind" "$raw_url" "$filename_orig")"
+          fi
+          target_path="$page_dir/$target_name"
+        ;;
+        assets)
+          relpath="$(asset_assets_relpath "$raw_url")"
+          target_path="$OUTPUT_DIR/$relpath"
+        ;;
+        *)
+          asset_warn "unknown asset storage type '$storage' for $json_file post $post_id"
+          continue
+        ;;
+      esac
+    fi
 
     resolved_url="$(asset_resolve_url "$raw_url")"
     asset_download_if_missing "$resolved_url" "$target_path" "$expects_image"
