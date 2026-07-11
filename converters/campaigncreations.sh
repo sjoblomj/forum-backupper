@@ -2,6 +2,15 @@ campaigncreations_normalize_text_bytes() {
   cat
 }
 
+# Avatar URL normalizer. Malformed avatar URLs can here be fixed.
+campaigncreations_normalize_avatar_url() {
+  local url="$1" user_id="$2" post_id="$3"
+  if [ "$user_id" = "1904" ]; then
+    url="${url#http://width=100 height=100]}"
+  fi
+  printf '%s' "$url"
+}
+
 # Per-post Markdown fixups applied before pandoc.
 # Add a case arm here only for posts that need treatment beyond what the
 # generic s9e mediaembed rewriter (campaigncreations_strip_s9e_embeds) can
@@ -144,6 +153,12 @@ campaigncreations_pre_markdown_fixes() {
     32749)
       sed -e 's|<span style="text-decoration:underline"><strong class="text-strong"><br>||' \
           -e 's|Conversation between Arcturus Mengsk and Admiral Makarov Armani(You will see the admiral in the first mission of the Terran Campaign)</strong></span><br>|<br><span style="text-decoration:underline"><strong class="text-strong">Conversation between Arcturus Mengsk and Admiral Makarov Armani(You will see the admiral in the first mission of the Terran Campaign)</strong></span><br>|'
+    ;;
+    38941|38851|34703|38459|66770)
+      sed -e 's|\[/*li\]||g' \
+          -e 's|</ul> *<br>|</ul>|' \
+          -e 's|<li>\([^<]*\)<br>|<li>\1|g' \
+          | LC_ALL=C perl -0pe 's{</ul>\s*<ul>}{}gs;'
     ;;
     62667)
       sed -e 's|<sup style="vertical-align:super;font-size:smaller">th</sup>|th|'
@@ -1011,6 +1026,7 @@ thread_to_json() {
   ' | while IFS=$'\x01' read -r post_id post_num post_url timestamp_orig timestamp author author_id rank avatar_url signature location total_posts content edit_count edit_ts_orig edit_ts edit_author edit_reason; do
         content="$(printf '%s' "$content" | tr '\002' '\n')"
         signature="$(printf '%s' "$signature" | tr '\002' '\n')"
+        avatar_url="$(campaigncreations_normalize_avatar_url "$avatar_url" "$author_id" "$post_id")"
 
         attachments_json="$(printf '%s' "$content" | campaigncreations_extract_inline_attachments_json)"
 

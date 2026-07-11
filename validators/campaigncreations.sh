@@ -20,6 +20,16 @@ validator_prepare_html_for_post() {
       validator_prepare_html_for_post_default "$post_id" \
         | LC_ALL=C perl -0pe 's{(<br\s*/?>)\s*[*o+#]\s+}{$1}gs;'
     ;;
+    38941|38851|34703|38459)
+      # Mirrors the converter's per-post fix in
+      # campaigncreations_pre_markdown_fixes: leaked BBCode "[li]" /
+      # "[/li]" markers (mixed with real <ul>/<li> tags in the original
+      # HTML) are stripped so the in-order text-segment check does not
+      # look for prefixes like "[li]Hellion" that the converter has
+      # already removed.
+      validator_prepare_html_for_post_default "$post_id" \
+        | sed -e 's|\[/*li\]||g'
+    ;;
     *)
       validator_prepare_html_for_post_default "$post_id"
     ;;
@@ -28,6 +38,15 @@ validator_prepare_html_for_post() {
         -e 's|\[imgwh [0-9]*x[0-9]*\]<*\([^\[>]*\)>*\[/imgwh\]|<img src="\1" />|g' \
   | LC_ALL=C perl -0pe '
       s{<div\s+class="inline-attachment">\s*<!--\s*ia\d+\s*-->[^<]*<!--\s*ia\d+\s*-->\s*</div>\s*}{}gs;
+      # Drop the codebox header chrome ("<p>Code: <a ...>Select all</a></p>")
+      # and the spoiler-button span ("<span class="spoilbtn" ...>► Show Spoiler
+      # </span>"). The converter rewrites the surrounding box into a fenced
+      # code block / "**Spoiler:**" + blockquote and intentionally omits the
+      # original button labels, so the in-order text-segment check would
+      # otherwise look for "Code:" / "► Show Spoiler" text that no longer
+      # exists in the produced markdown.
+      s{<p>\s*Code:\s*<a\s[^>]*>[^<]*</a>\s*</p>}{}gs;
+      s{<span\s+class="spoilbtn"[^>]*>[^<]*</span>}{}gs;
     ' \
   | LC_ALL=C perl -0e '
       local $/; my $s = <STDIN>;
