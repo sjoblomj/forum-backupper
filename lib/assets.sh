@@ -158,12 +158,61 @@ raise SystemExit(0 if looks_like else 1)
 PY
 }
 
+# Prints "Warning: <message>" to stderr. The first argument names a
+# colour (red, yellow, green) or is empty for no colour; the remaining
+# arguments form the message.
 asset_warn() {
-  printf 'Warning: %s\n' "$*" >&2
+  local color="$1"; shift
+  local color_code="" reset=""
+  case "$color" in
+    red)    color_code="$CLR_RED"    ; reset="$CLR_RESET" ;;
+    yellow) color_code="$CLR_YELLOW" ; reset="$CLR_RESET" ;;
+    green)  color_code="$CLR_GREEN"  ; reset="$CLR_RESET" ;;
+    "") ;;
+  esac
+  printf '%bWarning: %s%b\n' "$color_code" "$*" "$reset" >&2
+}
+
+# Strips curl's "curl: (N) " prefix from an error line so only the
+# underlying diagnostic remains, e.g. "curl: (6) Could not resolve host:
+# example.com" becomes "Could not resolve host: example.com". Input that
+# doesn't match the prefix is returned unchanged.
+asset_strip_curl_prefix() {
+  printf '%s' "$1" | sed -E 's/^curl: \([0-9]+\) //'
+}
+
+# Appends a JSON object describing one problematic asset fetch to the
+# per-run log file. The path is lazily initialised on first use and
+# reused for the remainder of the process; $ADAPTER provides the
+# adapter component and the current unix epoch (seconds) provides the
+# date component.
+#   $1 = path to page.json the asset originated from
+#   $2 = post id within that page.json
+#   $3 = source URL
+#   $4 = HTTP status code (empty when no HTTP response was obtained)
+#   $5 = issue description (empty when the HTTP status code itself
+#        already describes the problem)
+asset_log_http_failure() {
+  local json_file="$1" post_id="$2" url="$3" http_status="$4" issue="$5" adapter
+  if [ -z "${ASSET_LOG_FILE:-}" ]; then
+    adapter="${ADAPTER:-unknown}"
+    ASSET_LOG_FILE="log/assets-${adapter}-$(date +%s).log"
+    ensure_dir "$(dirname "$ASSET_LOG_FILE")"
+  fi
+  jq -cn \
+    --arg timestamp "$(date -Is)" \
+    --arg page_json "$json_file" \
+    --arg post_id "$post_id" \
+    --arg url "$url" \
+    --arg http_status "$http_status" \
+    --arg issue "$issue" \
+    '{timestamp:$timestamp, page_json:$page_json, post_id:$post_id, url:$url, http_status:$http_status, issue:$issue}' \
+    >> "$ASSET_LOG_FILE"
 }
 
 asset_download_if_missing() {
-  local source_url="$1" destination_path="$2" expects_image="$3" tmp_file err_file meta http_code
+  local source_url="$1" destination_path="$2" expects_image="$3" json_file="$4" post_id="$5"
+  local tmp_file err_file meta http_code err_text
 
   [ -f "$destination_path" ] && return 0
 
@@ -171,7 +220,9 @@ asset_download_if_missing() {
   tmp_file="$(mktemp)"
   err_file="$(mktemp)"
   if ! meta="$(curl -sS -L -o "$tmp_file" -w '%{http_code}|%{content_type}' "$source_url" 2>"$err_file")"; then
-    asset_warn "failed to download $source_url: $(cat "$err_file")"
+    err_text="$(cat "$err_file")"
+    asset_warn red "failed to download $source_url: $err_text"
+    asset_log_http_failure "$json_file" "$post_id" "$source_url" "" "$(asset_strip_curl_prefix "$err_text")"
     rm -f "$tmp_file" "$err_file"
     return 0
   fi
@@ -181,20 +232,22 @@ asset_download_if_missing() {
   case "$http_code" in
     2??) ;;
     *)
-      asset_warn "asset unavailable at $source_url (HTTP $http_code)"
+      asset_warn red "asset unavailable at $source_url (HTTP $http_code)"
+      asset_log_http_failure "$json_file" "$post_id" "$source_url" "$http_code" ""
       rm -f "$tmp_file"
       return 0
     ;;
   esac
 
   if [ "$expects_image" = "1" ] && ! asset_file_looks_like_image "$tmp_file"; then
-    asset_warn "asset at $source_url did not look like image data"
+    asset_warn yellow "asset at $source_url did not look like image data"
+    asset_log_http_failure "$json_file" "$post_id" "$source_url" "$http_code" "did not look like image data"
     rm -f "$tmp_file"
     return 0
   fi
 
   mv "$tmp_file" "$destination_path"
-  printf 'Downloaded %s\n' "$destination_path"
+  printf '%bDownloaded %s%b\n' "$CLR_GREEN" "$destination_path" "$CLR_RESET"
 }
 
 sync_assets_page_json_file() {
@@ -260,14 +313,14 @@ sync_assets_page_json_file() {
           target_path="$OUTPUT_DIR/$relpath"
         ;;
         *)
-          asset_warn "unknown asset storage type '$storage' for $json_file post $post_id"
+          asset_warn "" "unknown asset storage type '$storage' for $json_file post $post_id"
           continue
         ;;
       esac
     fi
 
     resolved_url="$(asset_resolve_url "$raw_url")"
-    asset_download_if_missing "$resolved_url" "$target_path" "$expects_image"
+    asset_download_if_missing "$resolved_url" "$target_path" "$expects_image" "$json_file" "$post_id"
   done < "$rows_file"
 
   rm -f "$rows_file"
