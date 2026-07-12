@@ -1,3 +1,9 @@
+# Avatar URL normalizer. Malformed avatar URLs can here be fixed.
+staredit_normalize_avatar_url() {
+  local url="$1" user_id="$2" post_id="$3"
+  printf '%s' "$url"
+}
+
 parse_poll() {
   local html="$1"
   local poll_data question total_votes options_json
@@ -982,6 +988,7 @@ thread_to_json() {
     }
   ' | while IFS=$'\x01' read -r post_id post_num post_url timestamp_orig timestamp author author_id rank avatar_url signature content edit_count edit_ts_orig edit_ts edit_author edit_reason; do
         content="$(printf '%s' "$content" | tr '\002' '\n')"
+        avatar_url="$(staredit_normalize_avatar_url "$avatar_url" "$author_id" "$post_id")"
 
         # Extract attachments, then strip the attachment section from content
         attachments_json="$(printf '%s' "$content" | LC_ALL=C awk '
