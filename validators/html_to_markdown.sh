@@ -147,7 +147,7 @@ PY
 warn_bracketed_urls_in_page_json() {
   local json_file="$1"
   jq -r --arg f "$json_file" '
-    def has_brackets: test("[\\[\\]]|%5[bd]"; "i");
+    def has_brackets: . != null and test("[\\[\\]]|%5[bd]"; "i");
     .posts[]
     | select(.post.missing != true)
     | .post.id as $pid
@@ -229,12 +229,13 @@ run_validate_mode() {
   while IFS= read -r -d '' page_json; do
     found=1
     err_file="$(mktemp)"
-    printf 'Validating %s' "$page_json"
     if validate_page_json_file "$page_json" 2>"$err_file"; then
-      printf ' - \033[32mOK\033[0m\n'
+      if $VERBOSE; then
+        printf 'Validating %s - \033[32mOK\033[0m\n' "$page_json"
+      fi
     else
       failed=1
-      printf ' - \033[31mERROR\033[0m\n'
+      printf 'Validating %s - \033[31mERROR\033[0m\n' "$page_json"
     fi
     # Always surface anything the validator wrote to stderr: WARNING
     # lines (e.g. from warn_bracketed_urls_in_page_json) are informative
