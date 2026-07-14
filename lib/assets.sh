@@ -189,11 +189,12 @@ asset_strip_curl_prefix() {
 #   $1 = path to page.json the asset originated from
 #   $2 = post id within that page.json
 #   $3 = source URL
-#   $4 = HTTP status code (empty when no HTTP response was obtained)
-#   $5 = issue description (empty when the HTTP status code itself
+#   $4 = intended on-disk destination path
+#   $5 = HTTP status code (empty when no HTTP response was obtained)
+#   $6 = issue description (empty when the HTTP status code itself
 #        already describes the problem)
 asset_log_http_failure() {
-  local json_file="$1" post_id="$2" url="$3" http_status="$4" issue="$5" adapter
+  local json_file="$1" post_id="$2" url="$3" filename_disk="$4" http_status="$5" issue="$6" adapter
   if [ -z "${ASSET_LOG_FILE:-}" ]; then
     adapter="${ADAPTER:-unknown}"
     ASSET_LOG_FILE="log/assets-${adapter}-$(date +%s).log"
@@ -204,9 +205,10 @@ asset_log_http_failure() {
     --arg page_json "$json_file" \
     --arg post_id "$post_id" \
     --arg url "$url" \
+    --arg filename_disk "$filename_disk" \
     --arg http_status "$http_status" \
     --arg issue "$issue" \
-    '{timestamp:$timestamp, page_json:$page_json, post_id:$post_id, url:$url, http_status:$http_status, issue:$issue}' \
+    '{timestamp:$timestamp, page_json:$page_json, post_id:$post_id, url:$url, filename_disk:$filename_disk, http_status:$http_status, issue:$issue}' \
     >> "$ASSET_LOG_FILE"
 }
 
@@ -222,7 +224,7 @@ asset_download_if_missing() {
   if ! meta="$(curl -sS -L -o "$tmp_file" -w '%{http_code}|%{content_type}' "$source_url" 2>"$err_file")"; then
     err_text="$(cat "$err_file")"
     asset_warn red "failed to download $source_url: $err_text"
-    asset_log_http_failure "$json_file" "$post_id" "$source_url" "" "$(asset_strip_curl_prefix "$err_text")"
+    asset_log_http_failure "$json_file" "$post_id" "$source_url" "$destination_path" "" "$(asset_strip_curl_prefix "$err_text")"
     rm -f "$tmp_file" "$err_file"
     return 0
   fi
@@ -233,7 +235,7 @@ asset_download_if_missing() {
     2??) ;;
     *)
       asset_warn red "asset unavailable at $source_url (HTTP $http_code)"
-      asset_log_http_failure "$json_file" "$post_id" "$source_url" "$http_code" ""
+      asset_log_http_failure "$json_file" "$post_id" "$source_url" "$destination_path" "$http_code" ""
       rm -f "$tmp_file"
       return 0
     ;;
@@ -241,7 +243,7 @@ asset_download_if_missing() {
 
   if [ "$expects_image" = "1" ] && ! asset_file_looks_like_image "$tmp_file"; then
     asset_warn yellow "asset at $source_url did not look like image data"
-    asset_log_http_failure "$json_file" "$post_id" "$source_url" "$http_code" "did not look like image data"
+    asset_log_http_failure "$json_file" "$post_id" "$source_url" "$destination_path" "$http_code" "did not look like image data"
     rm -f "$tmp_file"
     return 0
   fi
