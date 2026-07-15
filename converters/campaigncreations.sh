@@ -1,5 +1,49 @@
 campaigncreations_normalize_text_bytes() {
-  cat
+  python3 -c '
+import sys
+
+raw = sys.stdin.buffer.read()
+text = raw.decode("utf-8", "surrogateescape")
+cp1252 = {
+    0x80: "\u20ac", 0x82: "\u201a", 0x83: "\u0192", 0x84: "\u201e",
+    0x85: "\u2026", 0x86: "\u2020", 0x87: "\u2021", 0x88: "\u02c6",
+    0x89: "\u2030", 0x8A: "\u0160", 0x8B: "\u2039", 0x8C: "\u0152",
+    0x8E: "\u017d", 0x91: "\u2018", 0x92: "\u2019", 0x93: "\u201c",
+    0x94: "\u201d", 0x95: "\u2022", 0x96: "\u2013", 0x97: "\u2014",
+    0x98: "\u02dc", 0x99: "\u2122", 0x9A: "\u0161", 0x9B: "\u203a",
+    0x9C: "\u0153", 0x9E: "\u017e", 0x9F: "\u0178",
+}
+
+out = []
+for ch in text:
+    code = ord(ch)
+    # Surrogate-escaped raw byte from the upstream HTML (a stray
+    # Windows-1252 byte that did not round-trip as valid UTF-8).
+    if 0xDC80 <= code <= 0xDCFF:
+        b = code - 0xDC00
+        if b in cp1252:
+            out.append(cp1252[b])
+        elif b in (0x09, 0x0A, 0x0D):
+            out.append(chr(b))
+        elif b < 0x20 or 0x80 <= b <= 0x9F:
+            continue
+        else:
+            out.append(chr(b))
+        continue
+    # Already-decoded codepoint that sits in the Windows-1252 control
+    # range (U+0080..U+009F). The upstream forum sometimes stores
+    # Windows-1252 punctuation as the matching ISO-8859-1 codepoint
+    # rather than the intended Unicode character, so remap it to the
+    # intended glyph (e.g. U+0092 -> U+2019).
+    if 0x80 <= code <= 0x9F and code in cp1252:
+        out.append(cp1252[code])
+        continue
+    if code < 0x20 and ch not in "\t\n\r":
+        continue
+    out.append(ch)
+
+sys.stdout.write("".join(out))
+'
 }
 
 # Avatar URL normalizer. Malformed avatar URLs can here be fixed.
@@ -19,6 +63,21 @@ campaigncreations_normalize_avatar_url() {
 campaigncreations_pre_markdown_fixes() {
   local post_id="$1"
   case "$post_id" in
+    25910|56259|28781|23601|23794|24497|24512|25264|58326|24077)
+      sed -E 's|^(<strong class="text-strong">)?(- ){3,}-? *(</strong>)?<br>$|<hr /><br>|'
+    ;;
+    30072|10244|6719|59526|36434|582|47070|1154|65479|65632|65845|66078)
+      # Contiguous "-----…-<br>" pseudo-rulers (and the bare-line and
+      # </div></details>-on-same-line variants) are rewritten to a real
+      # <hr /><br>. For the Path-of-Exile thread (65479+) the dash run
+      # shares its line with the closing </div></details> of the
+      # surrounding spoiler box; the closing tags are preserved so the
+      # box still nests correctly.
+      sed -E \
+        -e 's|^-{2,}</div></details>$|<hr /><br></div></details>|' \
+        -e 's|^-{2,}<br>$|<hr /><br>|' \
+        -e 's|^-{2,}$|<hr /><br>|'
+    ;;
     57955)
         sed -e 's|this (<iframe data-s9e-mediaembed="pastebin" allowfullscreen="" loading="lazy" scrolling="" src="//pastebin.com/embed_iframe.php?i=h3ESV50N" style="border:0;height:300px;resize:vertical;width:100%"></iframe>|<a href="https://pastebin.com/embed_iframe.php?i=h3ESV50N">this</a> (|'
     ;;
@@ -159,6 +218,9 @@ campaigncreations_pre_markdown_fixes() {
           -e 's|</ul> *<br>|</ul>|' \
           -e 's|<li>\([^<]*\)<br>|<li>\1|g' \
           | LC_ALL=C perl -0pe 's{</ul>\s*<ul>}{}gs;'
+    ;;
+    36413|36452|36458)
+      sed -e 's|dog%5B9%5D|dog|'
     ;;
     62667)
       sed -e 's|<sup style="vertical-align:super;font-size:smaller">th</sup>|th|'

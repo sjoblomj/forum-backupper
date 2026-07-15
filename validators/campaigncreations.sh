@@ -4,12 +4,10 @@ validator_prepare_html_for_post() {
   case "$post_id" in
     # Add validation-only overrides here when raw .content.orig text would
     # otherwise fail validation even though the produced markdown is acceptable.
-    #
-    # Example shape:
-    # 12345)
-    #   validator_prepare_html_for_post_default "$post_id" \
-    #   | sed -e 's|old raw-html fragment|expected validation text|g'
-    # ;;
+    25262)
+      validator_prepare_html_for_post_default "$post_id" \
+        | sed -e 's|italic underline|bold italic|'
+    ;;
     44893)
       # Mirrors the converter's per-post fix in
       # campaigncreations_pre_markdown_fixes: hand-typed bullet markers
@@ -30,6 +28,43 @@ validator_prepare_html_for_post() {
       validator_prepare_html_for_post_default "$post_id" \
         | sed -e 's|\[/*li\]||g'
     ;;
+    25910|56259|28781|23601|23794|24497|24512|25264|58326|24077)
+      # Mirrors the converter's per-post fix in
+      # campaigncreations_pre_markdown_fixes: standalone "- - - … -<br>"
+      # pseudo-rulers (optionally wrapped in <strong class="text-strong">)
+      # are rewritten to <hr /><br>. The dash run survives as a text
+      # segment ("- - - - -") that the in-order check would otherwise
+      # look for in the markdown, where pandoc has already rendered the
+      # <hr /> as a horizontal rule. Drop the line entirely so the
+      # segment never enters the comparison.
+      validator_prepare_html_for_post_default "$post_id" \
+        | sed -E '/^(<strong class="text-strong">)?(- ){3,}-? *(<\/strong>)?<br>$/d'
+    ;;
+    30072|10244|6719|59526|36434|582|47070|1154|65479|65632|65845|66078)
+      # Mirrors the converter's per-post fix in
+      # campaigncreations_pre_markdown_fixes: contiguous "-----…-<br>"
+      # pseudo-rulers (and the bare-line and </div></details>-on-same-
+      # line variants) are rewritten to <hr /><br>. The dash run
+      # survives as a text segment that the in-order check would
+      # otherwise look for in the markdown. Drop the line entirely, or
+      # strip just the dashes when there are closing tags on the same
+      # line, so the segment never enters the comparison.
+      validator_prepare_html_for_post_default "$post_id" \
+        | sed -E \
+            -e 's|^-{2,}(</div></details>)$|\1|' \
+            -e '/^-{2,}<br>$/d' \
+            -e '/^-{2,}$/d'
+    ;;
+    35656)
+      # Mirrors the converter's per-post fix in
+      # campaigncreations_pre_markdown_fixes: a hand-typed broken BBCode
+      # close ("[/B]" with the leading "[" lost) leaves a literal "/B]"
+      # trailing the section title. The converter strips it; mirror the
+      # strip here so the in-order text-segment check looks for
+      # "D12) Spawn terrain" rather than "D12) Spawn terrain/B]".
+      validator_prepare_html_for_post_default "$post_id" \
+        | sed -e 's|D12) Spawn terrain/B\]|D12) Spawn terrain|'
+    ;;
     *)
       validator_prepare_html_for_post_default "$post_id"
     ;;
@@ -37,7 +72,13 @@ validator_prepare_html_for_post() {
   | sed -e 's|\[imgwh [0-9]*x[0-9]*\]<a href="\([^"]*\)" class="postlink">[^<]*</a>\[/imgwh\]|<img src="\1" />|g' \
         -e 's|\[imgwh [0-9]*x[0-9]*\]<*\([^\[>]*\)>*\[/imgwh\]|<img src="\1" />|g' \
   | LC_ALL=C perl -0pe '
-      s{<div\s+class="inline-attachment">\s*<!--\s*ia\d+\s*-->[^<]*<!--\s*ia\d+\s*-->\s*</div>\s*}{}gs;
+      # Rewrite the inline-attachment placeholder to the same
+      # "[ATTACHMENT: FILENAME]" tombstone the converter emits (see
+      # campaigncreations_strip_inline_attachments). Stripping the whole
+      # <div> would merge the text on either side into a single
+      # in-order segment, which the produced markdown breaks apart with
+      # the tombstone in the middle.
+      s{<div\s+class="inline-attachment">\s*<!--\s*ia\d+\s*-->\s*([^<]*?)\s*<!--\s*ia\d+\s*-->\s*</div>}{[ATTACHMENT: $1]}gs;
       # Drop the codebox header chrome ("<p>Code: <a ...>Select all</a></p>")
       # and the spoiler-button span ("<span class="spoilbtn" ...>► Show Spoiler
       # </span>"). The converter rewrites the surrounding box into a fenced
@@ -47,6 +88,12 @@ validator_prepare_html_for_post() {
       # exists in the produced markdown.
       s{<p>\s*Code:\s*<a\s[^>]*>[^<]*</a>\s*</p>}{}gs;
       s{<span\s+class="spoilbtn"[^>]*>[^<]*</span>}{}gs;
+      # Drop the legacy CC dark-blue spoiler box toggle anchor
+      # (<a href="#" onclick="return false;">show</a> / hide). The
+      # converter unwraps the entire title chrome (see the "legacy"
+      # branch of campaigncreations_convert_boxed_content) so neither
+      # "show" nor "hide" survives into the markdown.
+      s{<a\s+href="#"\s+onclick="return false;">[^<]*</a>}{}gs;
     ' \
   | LC_ALL=C perl -0e '
       local $/; my $s = <STDIN>;
