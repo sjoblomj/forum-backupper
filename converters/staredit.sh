@@ -86,12 +86,6 @@ staredit_pre_markdown_fixes() {
     159398)
       sed 's|<br /><b><u>Executive Board<sup>1</sup></b></u>|<br /><h2>Executive Board<sup>1</sup></h2>|g'
     ;;
-    162611)
-      sed 's|Columnist: <u>Quote of the Week - Starcraft Jibberjabber from Around the Net</u>.|Columnist: <em>Quote of the Week - Starcraft Jibberjabber from Around the Net</em>.|g'
-    ;;
-    83399|83460)
-      sed "s|<u><b><span style='font-size:18px'>Things To Know:</span></b></u>|<b><span style='font-size:18px'>Things To Know:</span></b>|g"
-    ;;
     218341)
       sed "s|<div style='margin-left:auto;margin-right:auto; text-align:center;'><span style='color:#CE091D'><span style='font-size:18px'><span style='font-family:Impact'>SOLVED!</span></span></span></div>|<i><b>SOLVED!</b></i>|g"
     ;;
@@ -764,6 +758,29 @@ staredit_normalize_quote_names() {
   '
 }
 
+# Canonicalises inline emphasis tags so the downstream underline
+# normaliser only has to reason about <b>/<i>/<u>:
+#   <B>/<I>/<U>             → <b>/<i>/<u>   (uppercase HTML 2.x leftovers)
+#   <strong>/<STRONG>       → <b>
+#   <em>                    → <i>
+# The corpus does not use text-decoration:underline spans for underlining,
+# so no span-depth tracking is needed here (decorative <span style="..."></span>
+# wrappers are stripped earlier in the pipeline).
+staredit_canonicalize_inline_tags() {
+  sed -E '
+    s#<B>#<b>#g
+    s#</B>#</b>#g
+    s#<I>#<i>#g
+    s#</I>#</i>#g
+    s#<U>#<u>#g
+    s#</U>#</u>#g
+    s#<[sS][tT][rR][oO][nN][gG]>#<b>#g
+    s#</[sS][tT][rR][oO][nN][gG]>#</b>#g
+    s#<em>#<i>#g
+    s#</em>#</i>#g
+  '
+}
+
 staredit_post_markdown_fixes() {
   LC_ALL=C awk '
     function emit_code(    lines, n, i) {
@@ -1030,15 +1047,13 @@ thread_to_json() {
           | sed 's|<div class="quote_titleBox"><div class="quote_title"><div class="quote_nameBox"><div class="quote_name">Quote from \([^<]*\)</div></div></div></div>|<p><em>Quote from \1</em></p>|g' \
           | sed 's|<div class="quote_titleBox"><div class="quote_title"><div class="quote_nameBox"><div class="quote_name">Quote</div></div></div></div>|<p><em>Quote</em></p>|g' \
           | sed 's|<iframe class=\"youtube-player\" type=\"text/html\" width=\"[0-9]*\" height=\"[0-9]*\" src=\"https*\:\/\/www.youtube.com/embed/\([^"]*\)\" frameborder=\"[0-9]*\"></iframe>|<a href="https://www.youtube.com/watch?v=\1">YouTube</a>|g' \
-          | sed 's|\([^>]\)<u>\([^<]*\)</u>\([^<]\)|\1<b>\2</b>\3|g' \
-          | sed 's|<b><i><u>\([^<]*\)</u></i></b>|<i><b>\1</b></i>|g' \
-          | sed 's|<u><i><b>\([^<]*\)</b></i></u>|<i><b>\1</b></i>|g' \
-          | sed 's|<i><b><u>\([^<]*\)</i></b></u>|<i><b>\1</b></i>|g' \
+          | staredit_canonicalize_inline_tags \
           | sed 's|<br /><u>\([^<]*\)</u><br />|<br /><h2>\1</h2>|g' \
           | sed 's|<br /><b><u>\([^<]*\)</u></b><br />|<br /><h2>\1</h2>|g' \
           | sed 's|<br /><u><b>\([^<]*\)</b></u><br />|<br /><h2>\1</h2>|g' \
           | sed 's|<br /><b><u>\([^<]*\)</b></u><br />|<br /><h2>\1</h2>|g' \
           | sed 's|<br /><u><b>\([^<]*\)</u></b><br />|<br /><h2>\1</h2>|g' \
+          | MARKUP_CONTEXT="post $post_id" normalize_underline_to_bold_italic \
           | sed 's|<div class="quote_box">|<blockquote>|g' \
           | sed 's|<div class="quote_content">||g' \
           | sed 's|</div></div>|</blockquote>|g' \
