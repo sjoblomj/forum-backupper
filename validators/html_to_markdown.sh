@@ -28,6 +28,32 @@ def fail(message: str) -> None:
     print(f"{context}: {message}", file=sys.stderr)
     raise SystemExit(1)
 
+# Map Windows-1252 control-range codepoints (U+0080..U+009F) to their
+# proper Unicode equivalents. Forum exports sometimes contain raw
+# Windows-1252 punctuation bytes that round-tripped through a latin-1
+# decode, leaving codepoints like U+0092 in place of U+2019. The
+# converter normalizes these before producing markdown, so plain text
+# uses U+2018/U+2019/U+2013/U+2014/etc.; apply the same mapping to both
+# the html-derived segments and the markdown plain output so existing
+# JSONs scraped before the converter fix still validate.
+_W1252_TRANSLATE = str.maketrans({
+    "\u0080": "\u20ac", "\u0082": "\u201a", "\u0083": "\u0192",
+    "\u0084": "\u201e", "\u0085": "\u2026", "\u0086": "\u2020",
+    "\u0087": "\u2021", "\u0088": "\u02c6", "\u0089": "\u2030",
+    "\u008a": "\u0160", "\u008b": "\u2039", "\u008c": "\u0152",
+    "\u008e": "\u017d", "\u0091": "\u2018", "\u0092": "\u2019",
+    "\u0093": "\u201c", "\u0094": "\u201d", "\u0095": "\u2022",
+    "\u0096": "\u2013", "\u0097": "\u2014", "\u0098": "\u02dc",
+    "\u0099": "\u2122", "\u009a": "\u0161", "\u009b": "\u203a",
+    "\u009c": "\u0153", "\u009e": "\u017e", "\u009f": "\u0178",
+})
+
+def normalize_w1252(text: str) -> str:
+    return text.translate(_W1252_TRANSLATE)
+
+html_text = normalize_w1252(html_text)
+markdown_text = normalize_w1252(markdown_text)
+
 def normalize_whitespace(text: str) -> str:
     return re.sub(r"\s+", " ", text).strip()
 
@@ -84,7 +110,12 @@ if stray_tags:
     fail("markdown still contains HTML tags: " + ", ".join(repr(p) for p in previews) + extra)
 
 plain = subprocess.run(
-    ["pandoc", "--from=gfm", "--to=plain", "--wrap=none"],
+    # gfm-emoji disables the emoji shortcode extension so colon-wrapped
+    # tokens such as `:facepalm:` stay as literal text instead of being
+    # rewritten to the emoji codepoint. The converter never expands these
+    # shortcodes when producing markdown, so the plain-text rendering must
+    # not either or the in-order segment check would diverge.
+    ["pandoc", "--from=gfm-emoji", "--to=plain", "--wrap=none"],
     input=markdown_text,
     text=True,
     capture_output=True,
@@ -99,29 +130,75 @@ segments = [
 ]
 segments = [segment for segment in segments if segment]
 
-HR_LINE_RE = re.compile(r"^(?:-{3,}|\*{3,}|_{3,}|={3,})[ \t]*$", re.MULTILINE)
+HR_LINE_RE = re.compile(r"^(?:> )*(?:-{3,}|\*{3,}|_{3,}|={3,})[ \t]*$", re.MULTILINE)
 HR_SEGMENT_RE = re.compile(r"^[-_=*]{4,}$")
 markdown_has_hr = bool(HR_LINE_RE.search(markdown_text))
 
+# Setext-heading absorption: when the source HTML contains
+# `Text<br />-----<br />`, pandoc's html->gfm pass reads the dashes
+# as a setext H2 underline and emits `## Text`, dropping the dashes
+# entirely. Collect the heading texts from markdown_text so the
+# in-order check can recognise dash-only segments that were consumed
+# this way (their preceding segment now lives as a heading line).
+HEADING_LINE_RE = re.compile(r"^(?:> )*#{1,6}[ \t]+(.+?)[ \t]*#*[ \t]*$", re.MULTILINE)
+markdown_headings = {
+    normalize_whitespace(match.group(1))
+    for match in HEADING_LINE_RE.finditer(markdown_text)
+}
+
+# Pandoc percent-encodes characters that aren't legal inside a markdown
+# link destination when emitting the markdown, and the same encoded form
+# then appears in the plain-text re-render (since the link text mirrors
+# the destination for autolinked URLs). Define the set of characters
+# observed to round-trip this way so both the segment-order check and
+# the URL-presence check accept the encoded form. Extend the map if
+# additional characters are spotted in future failures.
+URL_ENCODE_MAP = {" ": "%20", "{": "%7B", "}": "%7D"}
+
+def encoded_variant(text: str) -> str | None:
+    if not any(ch in text for ch in URL_ENCODE_MAP):
+        return None
+    return "".join(URL_ENCODE_MAP.get(ch, ch) for ch in text)
+
 cursor = 0
+prev_segment = ""
 for segment in segments:
     if HR_SEGMENT_RE.match(segment) and markdown_has_hr:
         # Pandoc converts a long run of `-`/`=`/`_`/`*` between block
         # boundaries into a markdown horizontal rule, which the plain
         # renderer prints as a fixed-width 72-char dash line. Treat the
         # segment as satisfied without advancing the cursor.
+        prev_segment = segment
+        continue
+    if HR_SEGMENT_RE.match(segment) and prev_segment in markdown_headings:
+        # Setext-heading absorption (see HEADING_LINE_RE above): the
+        # preceding text segment was rendered as `## prev_segment`,
+        # which means pandoc consumed these dashes as the heading's
+        # underline. Treat the segment as satisfied.
+        prev_segment = segment
         continue
     position = markdown_plain.find(segment, cursor)
+    if position < 0:
+        variant = encoded_variant(segment)
+        if variant is not None:
+            position = markdown_plain.find(variant, cursor)
     if position < 0:
         preview = segment if len(segment) <= 120 else segment[:117] + "..."
         fail(f"markdown is missing HTML text segment in order: {preview!r}")
     cursor = position + len(segment)
+    prev_segment = segment
 
 collector = UrlCollector()
 collector.feed(html_text)
 
-missing_image_urls = [image_url for image_url in collector.image_urls if image_url not in markdown_text]
-missing_link_urls = [link_url for link_url in collector.link_urls if link_url not in markdown_text]
+def url_present_in_markdown(url: str, text: str) -> bool:
+    if url in text:
+        return True
+    variant = encoded_variant(url)
+    return variant is not None and variant in text
+
+missing_image_urls = [image_url for image_url in collector.image_urls if not url_present_in_markdown(image_url, markdown_text)]
+missing_link_urls = [link_url for link_url in collector.link_urls if not url_present_in_markdown(link_url, markdown_text)]
 
 messages = []
 if missing_image_urls:
