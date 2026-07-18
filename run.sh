@@ -5,21 +5,24 @@ set -eu
 VERBOSE=false
 MODE="sync"
 CONF=""
+TARGET=""
 
 usage() {
-  echo "Usage: $0 [--sync|--convert|--validate|--sync-assets] [--verbose] <config-file>"
+  echo "Usage: $0 [--sync|--convert|--validate|--sync-assets] [--verbose] [--target <path>] <config-file>"
   echo
   echo "Options:"
-  echo "  -h, --help     Show this help message and exit"
-  echo "  --sync         Sync/download the forum (default mode)"
-  echo "  --convert      Convert existing page.html files into page.json"
-  echo "  --validate     Validates that page.json is correct"
-  echo "  --sync-assets  Download missing assets referenced by page.json"
-  echo "  --verbose      Enable verbose output"
+  echo "  -h, --help        Show this help message and exit"
+  echo "  --sync            Sync/download the forum (default mode)"
+  echo "  --convert         Convert existing page.html files into page.json"
+  echo "  --validate        Validates that page.json is correct"
+  echo "  --sync-assets     Download missing assets referenced by page.json"
+  echo "  --verbose         Enable verbose output"
+  echo "  --target <path>   Limit --convert/--validate to a single page.html/page.json"
+  echo "                    file or to a directory walked recursively"
 }
 
-for arg in "$@"; do
-  case "$arg" in
+while [ "$#" -gt 0 ]; do
+  case "$1" in
     -h|--help)
       usage
       exit 0
@@ -29,12 +32,27 @@ for arg in "$@"; do
     --validate) MODE="validate" ;;
     --sync-assets) MODE="sync-assets" ;;
     --verbose) VERBOSE=true ;;
-    *) CONF="$arg" ;;
+    --target)
+      if [ "$#" -lt 2 ]; then
+        echo "--target requires a path argument" >&2
+        exit 1
+      fi
+      shift
+      TARGET="$1"
+      ;;
+    --target=*) TARGET="${1#--target=}" ;;
+    *) CONF="$1" ;;
   esac
+  shift
 done
 
 if [ -z "$CONF" ]; then
   usage >&2
+  exit 1
+fi
+
+if [ -n "$TARGET" ] && [ "$MODE" != "convert" ] && [ "$MODE" != "validate" ]; then
+  echo "--target is only supported with --convert or --validate" >&2
   exit 1
 fi
 
@@ -100,7 +118,7 @@ case "$MODE" in
 
     worklist_init
     trap 'worklist_cleanup' EXIT
-    run_convert_mode
+    run_convert_mode "$TARGET"
     worklist_for_each_page_dir validate_page_dir
     worklist_cleanup
     trap - EXIT
@@ -109,7 +127,7 @@ case "$MODE" in
     source "./lib/common.sh"
     source "./validators/html_to_markdown.sh"
     [ -f "./validators/$ADAPTER.sh" ] && source "./validators/$ADAPTER.sh"
-    run_validate_mode
+    run_validate_mode "$TARGET"
   ;;
   sync-assets)
     source "./lib/common.sh"

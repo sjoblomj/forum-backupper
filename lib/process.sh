@@ -28,12 +28,33 @@ process_page_dir() {
 }
 
 run_convert_mode() {
-  [ -d "$OUTPUT_DIR" ] || {
-    echo "Output dir not found: $OUTPUT_DIR" >&2
-    exit 1
-  }
+  local target="${1:-}"
+  local scan_root
 
-  find "$OUTPUT_DIR" -type f -name 'page.html' -print0 \
+  if [ -n "$target" ]; then
+    if [ -f "$target" ]; then
+      [ "$(basename "$target")" = "page.html" ] || {
+        echo "--target file must be named page.html: $target" >&2
+        exit 1
+      }
+      convert_page_dir "$(dirname "$target")"
+      return
+    fi
+    if [ -d "$target" ]; then
+      scan_root="$target"
+    else
+      echo "Target not found: $target" >&2
+      exit 1
+    fi
+  else
+    [ -d "$OUTPUT_DIR" ] || {
+      echo "Output dir not found: $OUTPUT_DIR" >&2
+      exit 1
+    }
+    scan_root="$OUTPUT_DIR"
+  fi
+
+  find "$scan_root" -type f -name 'page.html' -print0 \
     | while IFS= read -r -d '' page_file; do
         convert_page_dir "$(dirname "$page_file")"
       done

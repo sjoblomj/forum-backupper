@@ -65,6 +65,10 @@ Modes:
 - `--validate` — walk `OUTPUT_DIR`, validate each `page.json` post's `.content.markdown` against the adapter-prepared HTML derived from `.content.orig`
 - `--sync-assets` — walk `OUTPUT_DIR`, download any missing assets referenced by `page.json` (attachments, content images, avatars, and other relative image assets)
 
+`--convert` and `--validate` additionally accept `--target <path>` to scope the
+run to a single `page.html`/`page.json` file or to a directory walked
+recursively instead of all of `OUTPUT_DIR`.
+
 Examples:
 
 ```sh
@@ -74,6 +78,8 @@ Examples:
 ./run.sh --convert configs/staredit.conf
 ./run.sh --validate configs/staredit.conf
 ./run.sh --sync-assets configs/staredit.conf
+./run.sh --convert  --target backup/staredit/forum/board/123/2/page.html configs/staredit.conf
+./run.sh --validate --target backup/staredit/forum/board/123/2/page.json configs/staredit.conf
 ```
 
 `--verbose` additionally prints a line listing skipped (unchanged) threads on each board page.

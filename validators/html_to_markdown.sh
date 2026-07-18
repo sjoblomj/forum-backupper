@@ -294,12 +294,43 @@ validate_page_dir() {
 }
 
 run_validate_mode() {
-  local page_json found failed err_file
+  local target="${1:-}"
+  local page_json found failed err_file scan_root
 
-  [ -d "$OUTPUT_DIR" ] || {
-    echo "Output dir not found: $OUTPUT_DIR" >&2
-    exit 1
-  }
+  if [ -n "$target" ]; then
+    if [ -f "$target" ]; then
+      [ "$(basename "$target")" = "page.json" ] || {
+        echo "--target file must be named page.json: $target" >&2
+        exit 1
+      }
+      err_file="$(mktemp)"
+      if validate_page_json_file "$target" 2>"$err_file"; then
+        if $VERBOSE; then
+          printf 'Validating %s - \033[32mOK\033[0m\n' "$target"
+        fi
+        failed=0
+      else
+        printf 'Validating %s - \033[31mERROR\033[0m\n' "$target"
+        failed=1
+      fi
+      [ -s "$err_file" ] && cat "$err_file" >&2
+      rm -f "$err_file"
+      [ "$failed" -eq 0 ] || exit 1
+      return
+    fi
+    if [ -d "$target" ]; then
+      scan_root="$target"
+    else
+      echo "Target not found: $target" >&2
+      exit 1
+    fi
+  else
+    [ -d "$OUTPUT_DIR" ] || {
+      echo "Output dir not found: $OUTPUT_DIR" >&2
+      exit 1
+    }
+    scan_root="$OUTPUT_DIR"
+  fi
 
   found=0
   failed=0
@@ -319,10 +350,10 @@ run_validate_mode() {
     # and must remain visible even when the file otherwise validates OK.
     [ -s "$err_file" ] && cat "$err_file" >&2
     rm -f "$err_file"
-  done < <(find "$OUTPUT_DIR" -type f -name 'page.json' -print0)
+  done < <(find "$scan_root" -type f -name 'page.json' -print0)
 
   [ "$found" -eq 1 ] || {
-    echo "No page.json files found under $OUTPUT_DIR" >&2
+    echo "No page.json files found under $scan_root" >&2
     exit 1
   }
 
