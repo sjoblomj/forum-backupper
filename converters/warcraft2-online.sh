@@ -1,0 +1,967 @@
+warcraft2_online_normalize_text_bytes() {
+  warcraft2_online_strip_phpsessid
+}
+
+# Avatar URL normalizer. Malformed avatar URLs can here be fixed.
+warcraft2_online_normalize_avatar_url() {
+  local url="$1" user_id="$2" post_id="$3"
+  printf '%s' "$url"
+}
+
+# Removes SMF's PHPSESSID query parameter from every URL in the HTML so the
+# extracted post/avatar/link/signature URLs are stable across re-fetches
+# (each fetch otherwise yields a fresh session id, polluting the JSON).
+warcraft2_online_strip_phpsessid() {
+  sed -E '
+    s#\?PHPSESSID=[A-Za-z0-9]+(&amp;|&|;)#?#g
+    s#(&amp;|&|;)PHPSESSID=[A-Za-z0-9]+##g
+    s#\?PHPSESSID=[A-Za-z0-9]+##g
+  '
+}
+
+# Rewrites SMF's YouTube embed scaffolding
+#   <div ...><div class="yt-wrapper"><iframe ... src="https://www.youtube.com/embed/ID" ...></iframe></div></div>
+# to a plain <a href="https://www.youtube.com/watch?v=ID">YouTube</a>, so
+# pandoc emits a normal Markdown link rather than dropping the embed URL
+# (and so the generic iframe rewriter does not turn it into a link to
+# the /embed/ URL with the bare URL as label).
+warcraft2_online_rewrite_youtube_embeds() {
+  sed -E 's#<div[^>]*><div class="yt-wrapper"><iframe[^>]*[[:space:]]src="https://www\.youtube\.com/embed/([A-Za-z0-9_-]+)"[^>]*></iframe></div></div>#<a href="https://www.youtube.com/watch?v=\1">YouTube</a>#g'
+}
+
+# Rewrites <iframe src="URL" ...></iframe> to <a href="URL">URL</a> so
+# the default pandoc pipeline renders it as a plain Markdown link instead
+# of either fetching the embedded page or leaving raw HTML behind.
+warcraft2_online_rewrite_iframes() {
+  sed -E 's#<iframe[^>]*[[:space:]]src="([^"]+)"[^>]*>[[:space:]]*</iframe>#<a href="\1">\1</a>#g'
+}
+
+# Collapses the AEVA media-embed scaffolding that SMF wraps around iframes:
+#   <div style="margin-top: 15px;"><a href="URL">URL</a></div>
+#     [<br />] <a href="" class="aeva_link ...">CAPTION</a>
+# is reduced to a single <a href="URL">CAPTION or URL</a>, which pandoc can
+# render as a normal Markdown link.
+warcraft2_online_collapse_aeva() {
+  sed -E '
+    s#<div style="margin-top:[[:space:]]*15px;">[[:space:]]*(<a href="[^"]+">[^<]*</a>)[[:space:]]*</div>#\1#g
+    s#<a href=""[^>]*class="[^"]*aeva_link[^"]*"[^>]*>([^<]*)</a>#\1#g
+  '
+}
+
+# Strips the SMF "quote chrome" (header/footer divs around <blockquote>) so
+# pandoc can render the quote natively without leaving raw HTML behind.
+# Two header variants are handled: one where the topslice carries a
+# "Quote from: NAME" link — optionally with a literal text prefix such
+# as "Quote from: " sitting in front of the <a> (kept as a <p> so pandoc
+# still emits the prefix and link text) — and one where it is the plain
+# "Quote" label (dropped entirely; the <blockquote>'s "> " prefix
+# already conveys the quote semantics). The matching validator override
+# in validators/warcraft2-online.sh strips the plain-text variant on
+# the validation side so the segment-order check does not look for the
+# missing "Quote" word.
+warcraft2_online_strip_quote_chrome() {
+  sed -E '
+    s#<div class="quoteheader"><div class="topslice_quote">([^<]*<a [^>]*>[^<]*</a>)</div></div>#<p>\1</p>#g
+    s#<div class="quoteheader"><div class="topslice_quote">[^<]*</div></div>##g
+    s#<div class="quotefooter"><div class="botslice_quote">[[:space:]]*</div></div>##g
+  '
+}
+
+# Unwraps SMF /me-action divs (<div class="meaction">* USER does X</div>),
+# leaving the inner action text in place. Without this, pandoc would
+# leave the raw <div> as inline HTML in the markdown output.
+warcraft2_online_strip_meaction_divs() {
+  sed -E 's#<div class="meaction">([^<]*)</div>#\1#g'
+}
+
+# Strips the SMF "Code: [Select]" header div that precedes every
+# <code class="bbc_code"> block, and rewrites the inline <code> into a
+# <pre><code>...</code></pre> wrapped in __FORUM_FENCE_OPEN__ /
+# __FORUM_FENCE_CLOSE__ sentinels so pandoc emits an indented block
+# that warcraft2_online_finalize_sentinel_fences later promotes to a
+# triple-backtick fenced code block. <br /> inside the code body is
+# rewritten to a newline so the fenced block preserves the original
+# line structure instead of collapsing to a single-line inline span.
+warcraft2_online_rewrite_code_blocks() {
+  python3 -c '
+import re, sys
+text = sys.stdin.read()
+text = re.sub(
+    r"<div class=\"codeheader\">Code: <a [^>]*>\[Select\]</a></div>",
+    "",
+    text,
+)
+def conv(m):
+    body = re.sub(r"<br[ \t]*/?>", "\n", m.group(1))
+    return "<pre><code>__FORUM_FENCE_OPEN__\n" + body + "\n__FORUM_FENCE_CLOSE__</code></pre>"
+text = re.sub(
+    r"<code class=\"bbc_code\">(.*?)</code>",
+    conv,
+    text,
+    flags=re.DOTALL,
+)
+sys.stdout.write(text)
+'
+}
+
+# Drops attributes from <img> and <a> tags that GFM cannot represent
+# (class on either; width/height on <img>). Without this, pandoc leaves the
+# whole tag as raw HTML in its GFM output; stripping these attributes lets
+# pandoc emit a normal Markdown image/link instead.
+warcraft2_online_strip_unsupported_attrs() {
+  sed -E '
+    s#(<(img|a)[^>]*) class="[^"]*"#\1#g
+    s#(<img[^>]*) width="[^"]*"#\1#g
+    s#(<img[^>]*) height="[^"]*"#\1#g
+  '
+}
+
+# Unwraps SMF spoiler boxes:
+#   <div class="sp-wrap">
+#     <div class="sp-head sp-open">LABEL</div>
+#     <div class="sp-body">CONTENT</div>
+#   </div>
+# becomes "<b>Spoiler: LABEL</b> CONTENT" (or just "<b>Spoiler</b> CONTENT"
+# when LABEL is empty or equals "Spoiler"). Uses div-depth tracking rather
+# than a plain regex because sp-body may contain nested divs (e.g. quote
+# chrome) and spoilers can themselves be nested.
+warcraft2_online_unwrap_spoilers() {
+  python3 -c '
+import re, sys
+
+text = sys.stdin.read()
+open_re  = re.compile(r"<div\b[^>]*>")
+close_re = re.compile(r"</div>")
+wrap_re  = re.compile(r"<div class=\"sp-wrap\">")
+head_re  = re.compile(r"<div class=\"sp-head[^\"]*\">(.*?)</div>")
+body_open_re  = re.compile(r"^\s*<div class=\"sp-body\">")
+body_close_re = re.compile(r"</div>\s*$")
+
+def find_matching_close(s, start):
+    depth = 1
+    i = start
+    while i < len(s):
+        o = open_re.search(s, i)
+        c = close_re.search(s, i)
+        if c is None:
+            return -1
+        if o is not None and o.start() < c.start():
+            depth += 1
+            i = o.end()
+        else:
+            depth -= 1
+            if depth == 0:
+                return c.start()
+            i = c.end()
+    return -1
+
+def unwrap(s):
+    out, pos = [], 0
+    while True:
+        m = wrap_re.search(s, pos)
+        if not m:
+            out.append(s[pos:])
+            return "".join(out)
+        out.append(s[pos:m.start()])
+        inner_start = m.end()
+        close_start = find_matching_close(s, inner_start)
+        if close_start < 0:
+            out.append(s[m.start():])
+            return "".join(out)
+        inner = s[inner_start:close_start]
+        head_match = head_re.search(inner)
+        label = head_match.group(1).strip() if head_match else ""
+        inner = head_re.sub("", inner, count=1)
+        inner = body_open_re.sub("", inner)
+        inner = body_close_re.sub("", inner)
+        if label and label.lower() != "spoiler":
+            out.append("<b>Spoiler: " + label + "</b> ")
+        else:
+            out.append("<b>Spoiler</b> ")
+        out.append(unwrap(inner))
+        pos = close_start + len("</div>")
+
+sys.stdout.write(unwrap(text))
+'
+}
+
+# Unwraps <div align="..."> ... </div> wrappers, preserving inner
+# content. GFM has no equivalent of the deprecated align attribute, so
+# pandoc otherwise leaves the whole div as raw HTML in its output. The
+# unwrap runs after strip_quote_chrome / unwrap_spoilers so align-divs
+# nested inside a <blockquote> quote body are handled the same way as
+# top-level ones. Uses div-depth tracking rather than a plain regex so
+# the matching </div> is removed even when the inner content contains
+# further (unrelated) <div> elements.
+warcraft2_online_strip_align_divs() {
+  python3 -c '
+import re, sys
+
+text = sys.stdin.read()
+open_re  = re.compile(r"<div\b[^>]*>")
+close_re = re.compile(r"</div>")
+align_open_re = re.compile(r"<div\b[^>]*\balign\s*=\s*[\"\x27][^\"\x27]*[\"\x27][^>]*>", re.IGNORECASE)
+
+def find_matching_close(s, start):
+    depth = 1
+    i = start
+    while i < len(s):
+        o = open_re.search(s, i)
+        c = close_re.search(s, i)
+        if c is None:
+            return -1
+        if o is not None and o.start() < c.start():
+            depth += 1
+            i = o.end()
+        else:
+            depth -= 1
+            if depth == 0:
+                return c.start()
+            i = c.end()
+    return -1
+
+def unwrap(s):
+    out, pos = [], 0
+    while True:
+        m = align_open_re.search(s, pos)
+        if not m:
+            out.append(s[pos:])
+            return "".join(out)
+        out.append(s[pos:m.start()])
+        inner_start = m.end()
+        close_start = find_matching_close(s, inner_start)
+        if close_start < 0:
+            out.append(s[m.start():])
+            return "".join(out)
+        out.append(unwrap(s[inner_start:close_start]))
+        pos = close_start + len("</div>")
+
+sys.stdout.write(unwrap(text))
+'
+}
+
+# Normalises <span style="text-shadow: ...">…</span> wrappers so the
+# resulting Markdown stays clean (pandoc would otherwise keep the raw
+# <span> as inline HTML, since GFM has no text-shadow concept):
+#   - if the span content is already bold (contains a <strong>), or the
+#     span is wrapped exclusively in <strong>…</strong>, the shadow span
+#     tags are stripped and any existing <strong> is preserved;
+#   - if the span has no bold context, it is replaced by <strong>…</strong>
+#     so the visual emphasis is preserved as bold text;
+#   - if the shadow span sits in the middle of bold text (i.e. its parent
+#     <strong> contains other content beside this span), the span is left
+#     unchanged and a warning is printed to stderr.
+warcraft2_online_normalize_text_shadows() {
+  local post_id="${1:-}"
+  POST_ID="$post_id" python3 -c '
+import os, re, sys
+
+POST_ID = os.environ.get("POST_ID", "")
+text = sys.stdin.read()
+
+shadow_open = re.compile(r"<span style=\"[^\"]*text-shadow[^\"]*\">")
+span_open   = re.compile(r"<span\b[^>]*>")
+span_close  = re.compile(r"</span>")
+
+def match_span_close(s, after_open):
+    depth, i = 1, after_open
+    while i < len(s):
+        o = span_open.search(s, i)
+        c = span_close.search(s, i)
+        if c is None:
+            return -1
+        if o is not None and o.start() < c.start():
+            depth += 1
+            i = o.end()
+        else:
+            depth -= 1
+            if depth == 0:
+                return c.start()
+            i = c.end()
+    return -1
+
+out, pos = [], 0
+while True:
+    m = shadow_open.search(text, pos)
+    if not m:
+        out.append(text[pos:])
+        break
+    out.append(text[pos:m.start()])
+    open_start, open_end = m.start(), m.end()
+    close_start = match_span_close(text, open_end)
+    if close_start < 0:
+        out.append(text[open_start:])
+        break
+    close_end = close_start + len("</span>")
+    content = text[open_end:close_start]
+    contains_strong = "<strong" in content
+
+    before = text[:open_start]
+    l_open  = before.rfind("<strong>")
+    l_close = before.rfind("</strong>")
+    in_strong = l_open > l_close
+    after = text[close_end:]
+    n_open  = after.find("<strong>")
+    n_close = after.find("</strong>")
+    ends_strong = n_close != -1 and (n_open == -1 or n_close < n_open)
+    wrapped_excl = wrapped_extra = False
+    if in_strong and ends_strong:
+        inner_left  = before[l_open + len("<strong>"):]
+        inner_right = after[:n_close]
+        if inner_left.strip() == "" and inner_right.strip() == "":
+            wrapped_excl = True
+        else:
+            wrapped_extra = True
+
+    if contains_strong or wrapped_excl:
+        out.append(content)
+    elif wrapped_extra:
+        snippet = re.sub(r"\s+", " ", text[open_start:close_end])[:200]
+        label = ("post " + POST_ID + ": ") if POST_ID else ""
+        sys.stderr.write(label + "WARNING: text-shadow inside <strong> with"
+                         " surrounding bold text; left unchanged: "
+                         + snippet + "\n")
+        out.append(text[open_start:close_end])
+    else:
+        out.append("<strong>" + content + "</strong>")
+    pos = close_end
+
+sys.stdout.write("".join(out))
+'
+}
+
+# Strips <span class="bbc_*">…</span> wrappers (bbc_size, bbc_color,
+# bbc_font), preserving the inner content. GFM has no font-size, inline-
+# colour or font-family concept and pandoc would otherwise leave the raw
+# span as inline HTML in the output. The class and style attributes
+# appear in either order in the source HTML, so the opening-tag pattern
+# matches class="<bbc_class>" anywhere within the tag's attribute list.
+# Uses span-depth tracking because these spans may contain other spans
+# (e.g. bbc_u, text-shadow) and the matching </span> is not necessarily
+# the next one. The outer pass loops until no more matches remain so that
+# directly nested same-class spans (e.g. bbc_color inside bbc_color in
+# post 50470, bbc_size inside bbc_size in post 42728) are both removed.
+warcraft2_online_strip_bbc_class() {
+  local cls="$1"
+  CLS="$cls" python3 -c '
+import os, re, sys
+cls = os.environ["CLS"]
+text = sys.stdin.read()
+cls_open  = re.compile(r"<span\b[^>]*\bclass=\"" + re.escape(cls) + r"\"[^>]*>")
+span_open = re.compile(r"<span\b[^>]*>")
+span_close= re.compile(r"</span>")
+
+def match_close(s, i):
+    depth = 1
+    while i < len(s):
+        o = span_open.search(s, i)
+        c = span_close.search(s, i)
+        if c is None: return -1
+        if o is not None and o.start() < c.start():
+            depth += 1; i = o.end()
+        else:
+            depth -= 1
+            if depth == 0: return c.start()
+            i = c.end()
+    return -1
+
+while True:
+    out, pos, changed = [], 0, False
+    while True:
+        m = cls_open.search(text, pos)
+        if not m:
+            out.append(text[pos:]); break
+        out.append(text[pos:m.start()])
+        cs = match_close(text, m.end())
+        if cs < 0:
+            out.append(text[m.start():]); break
+        out.append(text[m.end():cs])
+        pos = cs + len("</span>")
+        changed = True
+    text = "".join(out)
+    if not changed: break
+sys.stdout.write(text)
+'
+}
+
+warcraft2_online_strip_bbc_size()  { warcraft2_online_strip_bbc_class bbc_size;  }
+warcraft2_online_strip_bbc_color() { warcraft2_online_strip_bbc_class bbc_color; }
+warcraft2_online_strip_bbc_font()  { warcraft2_online_strip_bbc_class bbc_font;  }
+
+# Canonicalises inline emphasis tags so the downstream underline
+# normaliser only has to reason about <b>/<i>/<u>:
+#   <strong>…</strong>       → <b>…</b>
+#   <em>…</em>               → <i>…</i>
+#   <span class="bbc_u">…</span> → <u>…</u>  (balanced span tracking)
+# The bbc_u span needs span-depth tracking because </span> is also used
+# by other spans (e.g. text-shadow leftovers).
+warcraft2_online_canonicalize_inline_tags() {
+  sed -E '
+    s#<strong>#<b>#g
+    s#</strong>#</b>#g
+    s#<em>#<i>#g
+    s#</em>#</i>#g
+  ' | python3 -c '
+import re, sys
+text = sys.stdin.read()
+u_open    = re.compile(r"<span class=\"bbc_u\">")
+span_open = re.compile(r"<span\b[^>]*>")
+span_close= re.compile(r"</span>")
+
+def match_close(s, i):
+    depth = 1
+    while i < len(s):
+        o = span_open.search(s, i)
+        c = span_close.search(s, i)
+        if c is None: return -1
+        if o is not None and o.start() < c.start():
+            depth += 1; i = o.end()
+        else:
+            depth -= 1
+            if depth == 0: return c.start()
+            i = c.end()
+    return -1
+
+out, pos = [], 0
+while True:
+    m = u_open.search(text, pos)
+    if not m:
+        out.append(text[pos:]); break
+    out.append(text[pos:m.start()])
+    cs = match_close(text, m.end())
+    if cs < 0:
+        out.append(text[m.start():]); break
+    out.append("<u>" + text[m.end():cs] + "</u>")
+    pos = cs + len("</span>")
+sys.stdout.write("".join(out))
+'
+}
+
+# Per-post Markdown fixups applied before pandoc. Add a case arm here for
+# each post ID that needs special treatment; the default arm is a no-op.
+# Generic pre-pandoc fixes (YouTube embed rewrite, iframe rewrite, AEVA
+# collapse, quote chrome, spoiler unwrap, text-shadow normalize,
+# unsupported attr strip, bbc_size strip, bbc_color strip, inline tag
+# canonicalisation, underline normalisation) are chained by the caller
+# in thread_to_json; this function only handles per-post overrides.
+warcraft2_online_pre_markdown_fixes() {
+  local post_id="$1"
+  case "$post_id" in
+    68895)
+      sed -e 's|<span style="text-shadow: red 1px 1px 1px"><span class="bbc_u"><strong>THIS HAS BEEN EDITED AND REUPLOADED FOR A BONUS MAP <br />AND YOU CAN NOW OPEN THESE MAPS WITH MAP EDITOR<br /></strong></span></span>|<strong>THIS HAS BEEN EDITED AND REUPLOADED FOR A BONUS MAP <br />AND YOU CAN NOW OPEN THESE MAPS WITH MAP EDITOR<br /></strong>|'
+    ;;
+    82466|26899|21933)
+      sed -e 's|!<div style|! <div style|g'
+    ;;
+    40702)
+      sed -e 's|5. Controller for the slot|6. Controller for the slot|'
+    ;;
+    87053)
+      sed -e 's|Warcraft 2 Combat Edition <br />-------------------------|<h2>Warcraft 2 Combat Edition</h2><br />|'
+    ;;
+    14689)
+      sed -e 's|</*sup>||g'
+    ;;
+    102256|102257|103546)
+      sed -E 's|<a href="http://www\.youtube\.com/\[member=3431" class="bbc_link" target="_blank" rel="noopener noreferrer">dannyldd\[/member\]\]http://www\.youtube\.com/<a href="https://forum\.warcraft2\.online/index\.php\?(PHPSESSID=[A-Za-z0-9]+&amp;)?action=profile;u=3431" class="mention">@dannyldd</a></a>|<a href="http://www.youtube.com/@dannyldd" class="bbc_link" target="_blank" rel="noopener noreferrer">http://www.youtube.com/@dannyldd</a>|g'
+    ;;
+    101478)
+      sed -e 's|\[/url||'
+    ;;
+    101615)
+      sed -e 's|\[url=http://Provincal Bloodshed.pud||'
+    ;;
+    43235)
+      sed -e 's|\[/b\]||'
+    ;;
+    38710|103194)
+      sed -e 's|<br />+ |<br />+|g'
+    ;;
+    17072|22181)
+      sed -e 's|.*|\.|'
+    ;;
+    22009)
+      sed -e 's|.*|ayyyy|'
+    ;;
+    75598)
+      sed -e 's|<span style="text-shadow: red 1px 1px 1px"><strong></strong></span></strong>||' \
+          -e 's|<table class="bbc_table"><tr><td>Guns + Omed<br />VS (BO3)<br />Mousey + Sunya[z][/b][/glow]<br /></td></tr></table>[/b][/glow]|Guns + Omed<br />VS (BO3)<br />Mousey + Sunya[z]|'
+    ;;
+    4039)
+      sed -e 's|<div style="margin-top: 15px;"><iframe width="560" height="315" src="https://www.youtube.com/embed/$2" frameborder="0" allowfullscreen></iframe></div><table class="bbc_table"><tr><td>Viruz &amp; StarTale vs. Braviet &amp; Knitterhemd | NWTR | Warcraft 2 Festival VI Tournament[/url]</td></tr></table><div style="margin-top: 15px;"><iframe width="560" height="315" src="https://www.youtube.com/embed/$2" frameborder="0" allowfullscreen></iframe></div><br /><a href="" target="_blank" class="aeva_link bbc_link new_win">Viruz &amp; StarTale vs. Braviet &amp; Knitterhemd | Warcraft 2 Festival VI Tournament | Artic Circle</a>|<a href="https://www.youtube.com/embed/$2">Viruz &amp; StarTale vs. Braviet &amp; Knitterhemd | NWTR | Warcraft 2 Festival VI Tournament</a><br /><br /><a href="https://www.youtube.com/embed/$2">Viruz &amp; StarTale vs. Braviet &amp; Knitterhemd | Warcraft 2 Festival VI Tournament | Artic Circle</a>|'
+    ;;
+    83232)
+      sed -e 's|<a href=\"http://ladder.war2.ru/record.php?player1=\" class=\"bbc_link\" target=\"_blank\" rel=\"noopener noreferrer\">http://ladder.war2.ru/record.php?player1=</a><table class=\"bbc_table\"><tr><td>ViRuZ&amp;player2=LoNe</td></tr></table><br /><br />add [ TD ] before viruz name, the forum code wont allow the link to be posted correctly|<a href="https://ladder.war2.ru/record.php?player1=[TD]ViRuZ&player2=LoNe">https://ladder.war2.ru/record.php?player1=[TD]ViRuZ&player2=LoNe</a>|'
+    ;;
+    67144)
+      sed -e 's|<span style="color: rgb(0, 0, 0);" class="bbc_color"><span style="font-family: Times New Roman;" class="bbc_font"></span></span><table class="bbc_table"><tr><td><span style="font-size: 2.65em;" class="bbc_size"><span style="color: black;" class="bbc_color">|<br />|g' \
+          -e 's|</span></span></td></tr></table>\[/color\]\[/font\]|<br />|g'
+    ;;
+    92996)
+      sed -e 's|<a href="http://ladder.war2.ru/record.php?player1=" class="bbc_link" target="_blank" rel="noopener noreferrer">http://ladder.war2.ru/record.php?player1=</a><table class="bbc_table"><tr><td>baRa&amp;player2=LoNe</td></tr></table>|<a href="https://ladder.war2.ru/record.php?player1=[td]baRa&player2=LoNe">https://ladder.war2.ru/record.php?player1=[td]baRa&player2=LoNe</a>|'
+    ;;
+    15861|49885|47159|35509|23889|35578|28006|31669|43955|43986|45123|59878|38166|66693|41592|90530|17818|17883|62770|99696|41758|35321|23699|43184|37016|38647|49871|10927|2266|3018|14100|78764|29744)
+      sed -e 's|<table class="bbc_table"><tr><td>|[td]|g' \
+          -e 's|</td></tr></table>||g'
+    ;;
+    94636|94020|94635)
+      sed -e 's|<table class="bbc_table"><tr><td>||g' \
+          -e 's|</td></tr></table>||g'
+    ;;
+    13999)
+      sed -e 's|\[table\]\[tr\]||' \
+          -e 's|<table class=\"bbc_table\"><tr><td>Claw</td></tr></table>\[/td\]\[/tr\]\[/table\]|[td]Claw|'
+    ;;
+    103575)
+      sed -e 's|https:// <a href="http://www.youtube" class="bbc_link" target="_blank" rel="noopener noreferrer">www.youtube</a>. com/watch?v=\([^<]*\)<br />|<a href="https://www.youtube.com/watch?v?=\1" class="bbc_link" target="_blank" rel="noopener noreferrer">https://www.youtube.com/watch?v?=\1</a><br />|g' \
+          -e 's|This forum screw the links up to Youtube, so need to remove empty space for .com and www<br />||'
+    ;;
+    56130)
+      sed -e 's|<img src=\"http://i.imgur.com/SF264Hu.jpg/img\]<br /><br />\[img\]http://i.imgur.com/RJ4DcAe.jpg\" alt=\"\" class=\"bbc_img\" />|<img src=\"http://i.imgur.com/SF264Hu.jpg\" alt=\"\" class=\"bbc_img\" /><br /><br /><img src=\"http://i.imgur.com/RJ4DcAe.jpg\" alt=\"\" class=\"bbc_img\" />|'
+    ;;
+    55892)
+      sed -e 's|<img src="http://\[img\]http://i.imgur.com/4BYRSrC.jpg" alt="" class="bbc_img" />\[/img\]<br /><br /><img src="http://\[img\]http://i.imgur.com/2WIRYBV.jpg" alt="" class="bbc_img" />\[/img\]|<img src="http://i.imgur.com/4BYRSrC.jpg" alt="" class="bbc_img" /><br /><br /><img src="http://i.imgur.com/2WIRYBV.jpg" alt="" class="bbc_img" />|'
+    ;;
+    56000|57729)
+      sed -e 's|<img src="http://\[img\]http://i.imgur.com/98RSQ1J.jpg" alt="" class="bbc_img" />\[/img\]|<img src="http://i.imgur.com/98RSQ1J.jpg" alt="" class="bbc_img" />|'
+    ;;
+    82507|82508|82509|82510|82511)
+      sed -e 's|<img src="http://\[url=https://www.noelshack.com/2019-33-5-1565933950-correct-version-for-polish.png\]https://www.noelshack.com/2019-33-5-1565933950-correct-version-for-polish.png\[/url\]" alt="" class="bbc_img" />|<img src="https://www.noelshack.com/2019-33-5-1565933950-correct-version-for-polish.png" alt="" class="bbc_img" />|g'
+    ;;
+    43126)
+      sed -e 's|<img src="http://i65.tinypic.com/2eb4i6u.jpg\]" alt="" class="bbc_img" />|<img src="http://i65.tinypic.com/2eb4i6u.jpg" alt="" class="bbc_img" />|'
+    ;;
+    37285)
+      sed -e 's|<img src="http://i68.tinypic.com/28but1k.jpg\]http://i68.tinypic.com/28but1k.jpg" alt="" class="bbc_img" />|<img src="http://i68.tinypic.com/28but1k.jpg" alt="" class="bbc_img" />|'
+    ;;
+    97011)
+      # SMF inserts a space in "8)" to suppress the smiley, breaking
+      # the otherwise contiguous "1) … 16)" plain-text numbering and
+      # causing pandoc's --to=plain renderer to renumber every list
+      # item after the gap. Restore "8)" so the sequence stays intact,
+      # then normalize the "N)" markers to "N." so pandoc emits a
+      # standard ordered-list style in the markdown.
+      sed -e 's|>8 ) |>8) |' \
+        | sed -E 's|>([0-9]+)\) |>\1. |g'
+    ;;
+    66831)
+      sed -e 's|Python UDP hole punch client -- this can be compiled to EXE and started with War2Combat:<br />|Python UDP hole punch client -- this can be compiled to EXE and started with War2Combat:|' \
+          -e 's|<span style="font-size: 18pt;" class="bbc_size"><span class="bbc_u"><strong>\([^<]*\)</strong></span></span><br />|<h3>\1</h3><br />|g' \
+          -e 's|<span style="font-size: 18pt;" class="bbc_size"><span class="bbc_u">\([^<]*\)</span></span>|<h2>\1</h2>|g'
+    ;;
+    42728)
+      sed -e 's|<span style="font-size: 12pt;" class="bbc_size"><em>&nbsp; &nbsp; &nbsp; The return of&nbsp; </em></span><span style="font-size: 24pt;" class="bbc_size"><strong><span style="font-family: comic sans ms;" class="bbc_font"><em> <span style="color: green;" class="bbc_color"><span style="text-shadow: blue 1px 1px 1px">The Gigantic Gob</span></span></em></span></strong></span>&nbsp; &nbsp; ( queue Scooby-Doo scary music now )<br /><br /><br /><br /><marquee><span style="font-size: 12pt;" class="bbc_size"><span style="color: red;" class="bbc_color"><strong>WARNING:</strong></span> Great big nerdy post ahead... continue at you own peril...</span></marquee>|<h1>The return of The Gigantic Gob</h1><br />( queue Scooby-Doo scary music now )<br /><strong>WARNING:</strong> Great big nerdy post ahead... continue at you own peril...|'
+    ;;
+    13929)
+      sed -e 's|<span style="text-shadow: [^"]*">\([^<]*\)</span>|\1|g' \
+          -e 's|</*strong>||g' \
+          -e 's|<span class="bbc_u">If you would like to create your own map. Follow these steps.</span>|<strong>If you would like to create your own map. Follow these steps.</strong>|' \
+          -e 's|<span class="bbc_u">How do i get the CPU to play for me?</span>|<strong>How do i get the CPU to play for me?</strong>|' \
+          -e 's|<span class="bbc_u">Tips on the CPU game play / AI</span>|<strong>Tips on the CPU game play / AI</strong>|' \
+          -e 's|<strong>not active!</strong>|not active!|'
+    ;;
+    51205)
+      sed -e 's|+ some other cool covers on YT too|plus some other cool covers on YT too|'
+    ;;
+    11490)
+      sed -e 's|\([^@]*\)@\([^\.]*\).com|<a href="mailto:\1@\2.com">\1@\2.com</a>|g'
+    ;;
+    103170|103173)
+      sed -e 's|</*sub>||g'
+    ;;
+    103146|103147|107369)
+      sed -e 's|\[<span style=\"color: red;\" *class=\"bbc_color\"><sup>√</sup></span>\]|[x]|g' \
+          -e 's|\[<span style=\"color: blue;\" class=\"bbc_color\"><sup>√</sup></span>\]|[v]|g'
+    ;;
+    47934)
+      sed -e 's|https://en.wikipedia.org/wiki/Warcraft II:Battle.net Edition|https://en.wikipedia.org/wiki/Warcraft_II:_Battle.net_Edition|g'
+    ;;
+    37934)
+      # Turn the quote into a code block
+      python3 -c '
+import re, sys
+text = sys.stdin.read()
+def conv(m):
+    body = re.sub(r"<br[ \t]*/?>", "\n", m.group(1))
+    return "<pre><code>__FORUM_FENCE_OPEN__\n" + body + "\n__FORUM_FENCE_CLOSE__</code></pre>"
+text = re.sub(r"<blockquote class=\"bbc_standard_quote\">(.*?)</blockquote>", conv, text, flags=re.DOTALL)
+sys.stdout.write(text)
+'
+    ;;
+    *)  cat ;;
+  esac
+}
+
+# Pipeline filter applied after pandoc on each post's markdown.
+# Promotes sentinel-wrapped indented code blocks emitted by per-post
+# overrides into triple-backtick fenced blocks (see
+# warcraft2_online_finalize_sentinel_fences), rewrites GFM autolinks
+# (<URL>) to explicit [URL](URL) form so the validator's "no raw HTML
+# tags" check does not flag them, then ensures bare "---" dividers
+# render as horizontal rules instead of setext H2 underlines (see
+# warcraft2_online_separate_dash_rules).
+warcraft2_online_post_markdown_fixes() {
+  warcraft2_online_finalize_sentinel_fences \
+    | sed -E 's#<((https?|ftp)://[^>[:space:]]+)>#[\1](\1)#g' \
+    | warcraft2_online_separate_dash_rules
+}
+
+# Per-post overrides (and warcraft2_online_rewrite_code_blocks) emit code
+# bodies wrapped with __FORUM_FENCE_OPEN__ / __FORUM_FENCE_CLOSE__ marker
+# lines inside a <pre><code>…</code></pre>. Pandoc's GFM writer renders
+# that as a 4-space-indented code block whose first and last interior
+# lines are those sentinels. When the original <pre><code> sits inside a
+# <blockquote>, pandoc additionally prefixes every line with "> " (one
+# pair per quote level). Detect both shapes via a backreferenced quote
+# prefix capture and rewrite the region as a triple-backtick fenced
+# block, preserving the quote prefix on every fence/code line so the
+# fenced block stays nested inside the blockquote. Indented blocks
+# without the sentinels are left alone so that legitimate 4-space-
+# indented output (e.g. list continuation) is not mis-classified as code.
+warcraft2_online_finalize_sentinel_fences() {
+  python3 -c '
+import re, sys
+text = sys.stdin.read()
+pattern = re.compile(
+    r"^((?:> )*)    __FORUM_FENCE_OPEN__\n(.*?)\n\1    __FORUM_FENCE_CLOSE__$",
+    re.DOTALL | re.MULTILINE,
+)
+def convert(m):
+    qp = m.group(1)
+    full_prefix = qp + "    "
+    bare_qp = qp.rstrip()
+    out_lines = []
+    for line in m.group(2).split("\n"):
+        if line.startswith(full_prefix):
+            out_lines.append(qp + line[len(full_prefix):])
+        elif line == "" or line == bare_qp or line == qp:
+            out_lines.append(bare_qp)
+        else:
+            out_lines.append(line)
+    body = "\n".join(out_lines)
+    return qp + "```\n" + body + "\n" + qp + "```"
+sys.stdout.write(pattern.sub(convert, text))
+'
+}
+
+# When the source HTML uses a run of "-" characters as a plain-text
+# divider preceded by a single <br />, pandoc emits the dashes directly
+# under the previous text line. GFM then parses that as a setext H2
+# heading, which both hides the dashes in rendered plain text and trips
+# the validator's in-order segment check (the dashes match a later
+# horizontal-rule row of "------"). Insert a blank line before any
+# standalone run of three or more dashes that follows a non-blank line
+# so the dashes render as a horizontal rule, matching both the behaviour
+# of "---" preceded by <br /><br /> and the validator's HR detection.
+warcraft2_online_separate_dash_rules() {
+  awk '
+    {
+      if ($0 ~ /^-{3,}[[:space:]]*$/ && prev !~ /^[[:space:]]*$/) print ""
+      print
+      prev = $0
+    }
+  '
+}
+
+# SMF on this site does not currently expose any polls in the scoped
+# boards; the converter still emits a poll field for schema parity.
+parse_poll() {
+  echo "null"
+}
+
+thread_to_json() {
+  html="$1"
+  thread_id="$2"
+  html="$(printf '%s' "$html" | warcraft2_online_normalize_text_bytes)"
+  title="$(get_thread_title "$html" "$thread_id")"
+  poll_json="$(parse_poll "$html")"
+
+  posts_json="$(echo "$html" | LC_ALL=C awk '
+    BEGIN { post_count = 0 }
+
+    # ── New post boundary: <a id="msgNNN"></a> ────────────────────
+    match($0, /<a id="msg([0-9]+)"><\/a>/, m) {
+      if (post_id != "") flush_post()
+      post_count++
+      post_id    = m[1]
+      post_num   = post_count
+      post_url   = ""; timestamp = ""; timestamp_orig = ""
+      author     = ""; author_id = ""; rank = ""; avatar_url = ""; signature = ""
+      title_pfx  = ""; membergroup = ""; blurb = ""; total_posts = ""
+      content    = ""
+      in_content = 0; content_buf = ""; content_depth = 0
+      in_modified = 0; modified_buf = ""
+      edit_ts_orig = ""; edit_ts = ""; edit_author = ""
+      attach_html = ""; in_attach_footer = 0; attach_depth = 0
+    }
+
+    # ── Author + author_id (poster block) ─────────────────────────
+    post_id != "" && author == "" && match($0, /action=profile[?&;]u=([0-9]+)" title="View the profile of ([^"]+)">/, m) {
+      author_id = m[1]
+      author    = m[2]
+    }
+
+    # ── Custom title: <li class="title">"The Architect"</li> ──────
+    post_id != "" && title_pfx == "" && match($0, /<li class="title">([^<]+)</, m) {
+      title_pfx = m[1]
+    }
+
+    # ── Membergroup: <li class="membergroup">Global Moderator</li> ─
+    post_id != "" && membergroup == "" && match($0, /<li class="membergroup">([^<]+)</, m) {
+      membergroup = m[1]
+    }
+
+    # ── Postgroup (rank): <li class="postgroup">Death Knight</li> ─
+    post_id != "" && rank == "" && match($0, /<li class="postgroup">([^<]+)</, m) {
+      rank = m[1]
+    }
+
+    # ── Avatar: <img class="avatar" src="..." /> ──────────────────
+    post_id != "" && avatar_url == "" && match($0, /<img class="avatar" src="([^"]+)"/, m) {
+      avatar_url = m[1]
+    }
+
+    # ── Postcount: <li class="postcount">Posts: 5384</li> ─────────
+    post_id != "" && total_posts == "" && match($0, /<li class="postcount">[^0-9<]*([0-9]+)/, m) {
+      total_posts = m[1]
+    }
+
+    # ── Blurb: <li class="blurb">retired, be in music section</li> ─
+    post_id != "" && blurb == "" && match($0, /<li class="blurb">([^<]+)</, m) {
+      blurb = m[1]
+    }
+
+    # ── Subject anchor → post URL (h5 id="subject_NNN") ───────────
+    post_id != "" && post_url == "" && match($0, /<a href="([^"]+)" rel="nofollow">/, m) {
+      post_url = m[1]
+    }
+
+    # ── Timestamp: <strong>[Reply #N ]on:</strong> TS &#187; ──────
+    post_id != "" && timestamp_orig == "" && match($0, /<strong>[^<]*on:<\/strong>[[:space:]]*([^<]+) &#187;/, m) {
+      timestamp_orig = m[1]
+      gsub(/^[[:space:]]+|[[:space:]]+$/, "", timestamp_orig)
+      timestamp = parse_smf_timestamp(timestamp_orig)
+    }
+
+    # ── Content: <div class="inner" id="msg_NNN">CONTENT</div> ────
+    # Almost every SMF post has its body on a single physical line, so
+    # try a greedy single-line match first. A handful of posts (e.g.
+    # 45695) carry a literal newline inside the body between two block
+    # children; for those, fall back to a multi-line accumulation that
+    # tracks <div>/</div> depth so nested divs inside the body do not
+    # prematurely end the capture (same shape as the in_attach_footer
+    # loop above).
+    post_id != "" && content == "" && !in_content {
+      pat = "<div class=\"inner\" id=\"msg_" post_id "\">(.*)</div>"
+      if (match($0, pat, m)) {
+        content = m[1]
+      } else if (index($0, "<div class=\"inner\" id=\"msg_" post_id "\">")) {
+        in_content = 1
+        line = $0
+        sub(/^.*<div class="inner" id="msg_[0-9]+">/, "", line)
+        tmp = line; opens  = gsub(/<div[[:space:]>]/, "&", tmp)
+        tmp = line; closes = gsub(/<\/div>/,          "&", tmp)
+        content_depth = 1 + opens - closes
+        content_buf = line
+        next
+      }
+    }
+    in_content {
+      tmp = $0; opens  = gsub(/<div[[:space:]>]/, "&", tmp)
+      tmp = $0; closes = gsub(/<\/div>/,          "&", tmp)
+      content_depth += opens - closes
+      if (content_depth <= 0) {
+        line = $0
+        sub(/<\/div>[^<]*$/, "", line)
+        content_buf = content_buf "\n" line
+        content = content_buf
+        in_content = 0; content_buf = ""
+      } else {
+        content_buf = content_buf "\n" $0
+      }
+    }
+
+    # ── Edit notice: <div class="smalltext modified" id="modified_NNN"> ─
+    post_id != "" && index($0, "<div class=\"smalltext modified\" id=\"modified_" post_id "\">") {
+      in_modified = 1; modified_buf = ""
+      sub(/^.*<div class="smalltext modified" id="modified_[0-9]+">/, "", $0)
+    }
+    in_modified {
+      modified_buf = modified_buf $0 " "
+      if (index($0, "</div>")) {
+        sub(/<\/div>.*$/, "", modified_buf)
+        gsub(/^[[:space:]]+|[[:space:]]+$/, "", modified_buf)
+        if (modified_buf != "") {
+          if (match(modified_buf, /Last Edit:<\/strong>[[:space:]]*([^<]+) <em>by<\/em>[[:space:]]*([^<]+) &#187;/, em)) {
+            edit_ts_orig = em[1]
+            gsub(/^[[:space:]]+|[[:space:]]+$/, "", edit_ts_orig)
+            edit_ts = parse_smf_timestamp(edit_ts_orig)
+            edit_author = em[2]
+            gsub(/^[[:space:]]+|[[:space:]]+$/, "", edit_author)
+          }
+        }
+        in_modified = 0; modified_buf = ""
+      }
+    }
+
+    # ── Signature: <div class="signature" id="msg_NNN_signature">…</div> ─
+    post_id != "" && signature == "" {
+      pat = "<div class=\"signature\" id=\"msg_" post_id "_signature\">(.*)</div>"
+      if (match($0, pat, m)) signature = m[1]
+    }
+
+    # ── Attachments: <div id="msg_NNN_footer" class="attachments smalltext"> ─
+    # The footer block sits outside the inner content div and wraps a
+    # nested <div style="overflow: auto;"> around the attachment links.
+    # Track open/close <div> counts on each line so the buffer ends
+    # exactly when the outer footer div closes, regardless of how many
+    # inner divs SMF wraps around the attachment list.
+    post_id != "" && !in_attach_footer && index($0, "<div id=\"msg_" post_id "_footer\" class=\"attachments smalltext\">") {
+      in_attach_footer = 1
+      attach_depth = 0
+    }
+    in_attach_footer {
+      tmp = $0; opens  = gsub(/<div[[:space:]>]/, "&", tmp)
+      tmp = $0; closes = gsub(/<\/div>/,          "&", tmp)
+      attach_depth += opens - closes
+      attach_html = attach_html $0 "\n"
+      if (attach_depth <= 0) in_attach_footer = 0
+    }
+
+    END {
+      if (post_id != "") flush_post()
+    }
+
+    function flush_post(    safe_content, safe_sig, safe_attach) {
+      safe_content = content
+      gsub(/\n/, "\x02", safe_content)
+      safe_sig = signature
+      gsub(/\n/, "\x02", safe_sig)
+      safe_attach = attach_html
+      gsub(/\n/, "\x02", safe_attach)
+      print post_id "\x01" post_num "\x01" post_url \
+            "\x01" timestamp_orig "\x01" timestamp \
+            "\x01" author "\x01" author_id "\x01" rank "\x01" avatar_url "\x01" safe_sig \
+            "\x01" title_pfx "\x01" membergroup "\x01" blurb "\x01" total_posts \
+            "\x01" safe_content \
+            "\x01" edit_ts_orig "\x01" edit_ts "\x01" edit_author \
+            "\x01" safe_attach
+      post_id = ""
+    }
+
+    function parse_smf_timestamp(ts,    i, months, month_num, m, mon, day, year, hour, min, sec, ampm) {
+      split("January February March April May June July August September October November December", months, " ")
+      for (i = 1; i <= 12; i++) month_num[months[i]] = i
+      if (!match(ts, /([A-Za-z]+) ([0-9]+), ([0-9]+), ([0-9]+):([0-9]+):([0-9]+) ([AP])M/, m))
+        return ""
+      mon  = month_num[m[1]]
+      day  = m[2] + 0
+      year = m[3] + 0
+      hour = m[4] + 0
+      min  = m[5] + 0
+      sec  = m[6] + 0
+      ampm = m[7]
+      if (ampm == "A" && hour == 12) hour = 0
+      if (ampm == "P" && hour != 12) hour += 12
+      return sprintf("%04d-%02d-%02dT%02d:%02d:%02d", year, mon, day, hour, min, sec)
+    }
+  ' | while IFS=$'\x01' read -r post_id post_num post_url timestamp_orig timestamp author author_id rank avatar_url signature title_pfx membergroup blurb total_posts content edit_ts_orig edit_ts edit_author attach_html; do
+        content="$(printf '%s' "$content" | tr '\002' '\n')"
+        signature="$(printf '%s' "$signature" | tr '\002' '\n')"
+        attach_html="$(printf '%s' "$attach_html" | tr '\002' '\n')"
+        avatar_url="$(warcraft2_online_normalize_avatar_url "$avatar_url" "$author_id" "$post_id")"
+
+        # Each attachment in the SMF footer block is rendered as
+        #   <a href="URL"><img …/>&nbsp;FILENAME</a>
+        #   (SIZE - downloaded HITS times.)<br />
+        # Pair the two lines up by reading the link first and emitting
+        # a row once the matching size/hits line is seen.
+        attachments_json="$(printf '%s' "$attach_html" | LC_ALL=C awk '
+          match($0, /<a href="([^"]+)">[^<]*<img[^>]*\/>([^<]+)<\/a>/, m) {
+            url = m[1]
+            fname = m[2]
+            sub(/^([[:space:]]|&nbsp;)+/, "", fname)
+            sub(/[[:space:]]+$/,          "", fname)
+          }
+          match($0, /\(([^-]+) - downloaded ([0-9]+) times\.\)/, m) {
+            if (url != "") {
+              size = m[1]; gsub(/^[[:space:]]+|[[:space:]]+$/, "", size)
+              hits = m[2]
+              print fname "\x01" url "\x01" hits "\x01" size
+              url = ""; fname = ""
+            }
+          }
+        ' | while IFS=$'\x01' read -r fname furl fhits fsize; do
+            filename_disk="$(asset_post_local_filename "$post_id" attachment "$furl" "$fname")"
+            jq -n --arg fn "$fname" --arg fd "$filename_disk" --arg u "$furl" --arg h "$fhits" --arg s "$fsize" \
+              '{"filename_orig": $fn, "filename_disk": $fd, "url": $u, "hits": ($h | tonumber), "size": $s}'
+          done | jq -s '.')"
+
+        markdown="$(printf '%s' "$content" \
+          | warcraft2_online_pre_markdown_fixes "$post_id" \
+          | warcraft2_online_rewrite_youtube_embeds \
+          | warcraft2_online_rewrite_iframes \
+          | warcraft2_online_collapse_aeva \
+          | warcraft2_online_strip_quote_chrome \
+          | warcraft2_online_rewrite_code_blocks \
+          | warcraft2_online_unwrap_spoilers \
+          | warcraft2_online_strip_align_divs \
+          | warcraft2_online_strip_meaction_divs \
+          | warcraft2_online_normalize_text_shadows "$post_id" \
+          | warcraft2_online_strip_unsupported_attrs \
+          | warcraft2_online_strip_bbc_size \
+          | warcraft2_online_strip_bbc_color \
+          | warcraft2_online_strip_bbc_font \
+          | warcraft2_online_canonicalize_inline_tags \
+          | MARKUP_CONTEXT="post $post_id" normalize_underline_to_bold_italic \
+          | pandoc --from=html --to=gfm --wrap=none \
+          | warcraft2_online_post_markdown_fixes)"
+
+        content_media_json="$(printf '%s' "$markdown" | extract_content_media_json)"
+
+        # Use temp files for large fields to avoid ARG_MAX limits
+        _cf="$(mktemp)" _mf="$(mktemp)"
+        printf '%s' "$content"  > "$_cf"
+        printf '%s' "$markdown" > "$_mf"
+
+        jq -n \
+          --arg pid            "$post_id"         \
+          --arg pnum           "$post_num"        \
+          --arg purl           "$post_url"        \
+          --arg timestamp_orig "$timestamp_orig"  \
+          --arg timestamp      "$timestamp"       \
+          --arg author         "$author"          \
+          --arg author_id      "$author_id"       \
+          --arg rank           "$rank"            \
+          --arg avatar_url     "$avatar_url"      \
+          --arg signature      "$signature"       \
+          --arg title_pfx      "$title_pfx"       \
+          --arg membergroup    "$membergroup"     \
+          --arg blurb          "$blurb"           \
+          --arg total_posts    "$total_posts"     \
+          --rawfile content    "$_cf"             \
+          --rawfile markdown   "$_mf"             \
+          --arg edit_ts_orig   "$edit_ts_orig"    \
+          --arg edit_ts        "$edit_ts"         \
+          --arg edit_author    "$edit_author"     \
+          --argjson content_media "$content_media_json" \
+          --argjson attachments "$attachments_json" \
+          '{post: {id:$pid, num:$pnum, url:$purl},
+            timestamp: {orig:$timestamp_orig, iso8601:$timestamp},
+            author: {name:$author, profile_id:$author_id, rank:$rank, avatar_url:$avatar_url,
+                     title:$title_pfx, membergroup:$membergroup, blurb:$blurb,
+                     total_posts:$total_posts, signature:$signature},
+            content: {orig:$content, markdown:$markdown, images:$content_media.images, links:$content_media.links,
+              edited: (if $edit_author != "" then {timestamp: {orig: $edit_ts_orig, iso8601: $edit_ts}, editor: $edit_author} else null end),
+              attachments: $attachments}}'
+
+        rm -f "$_cf" "$_mf"
+      done \
+    | jq -s '.')"
+
+  jq -n \
+    --arg    tid   "$thread_id" \
+    --arg    title "$title"     \
+    --argjson poll "$poll_json" \
+    '{thread_id:$tid, title:$title, poll:$poll, posts: input}' <<< "$posts_json"
+}
