@@ -132,6 +132,9 @@ case "$MODE" in
   sync-assets)
     source "./lib/common.sh"
     source "./lib/assets.sh"
+    # Sourced so adapter_asset_use_wayback overrides can call
+    # wayback_cdx_list_snapshots from asset_wayback_download_if_missing.
+    source "./lib/wayback_cdx.sh"
     [ -f "./adapters/$ADAPTER.sh" ] && source "./adapters/$ADAPTER.sh"
     run_sync_assets_mode
   ;;

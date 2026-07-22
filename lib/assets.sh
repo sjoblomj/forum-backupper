@@ -137,6 +137,14 @@ adapter_image_target_relpath() {
   :
 }
 
+# Returns 0 when the asset at $1 should be fetched via the Wayback
+# Machine (using asset_wayback_download_if_missing) rather than the
+# default direct HTTP path. The default no-op returns 1 so adapters
+# opt in by overriding this hook.
+adapter_asset_use_wayback() {
+  return 1
+}
+
 asset_file_looks_like_image() {
   python3 - "$1" <<'PY'
 import sys
@@ -252,6 +260,87 @@ asset_download_if_missing() {
   printf '%bDownloaded %s%b\n' "$CLR_GREEN" "$destination_path" "$CLR_RESET"
 }
 
+# Wayback-backed counterpart to asset_download_if_missing. Lists every
+# HTTP-200 capture of $source_url in the CDX index, fetches each one
+# through the `id_` raw-content endpoint, and keeps the lexically
+# latest (newest) snapshot's body on disk. When two or more 200-OK
+# snapshots have differing payloads a warning is logged so the caller
+# can inspect the divergence; only the latest is kept regardless.
+#
+# Same contract as asset_download_if_missing: no-op when $destination_path
+# already exists, failures are logged but never propagate as an error
+# exit so the calling page-json walk continues processing other rows.
+asset_wayback_download_if_missing() {
+  local source_url="$1" destination_path="$2" expects_image="$3" json_file="$4" post_id="$5"
+  local tmp_dir ts_file body_file latest_file http_code unique_hashes unique_count ts wb_url h delay
+
+  [ -f "$destination_path" ] && return 0
+
+  tmp_dir="$(mktemp -d)"
+  ts_file="$tmp_dir/ts"
+  body_file="$tmp_dir/body"
+  latest_file="$tmp_dir/latest"
+
+  wayback_cdx_list_snapshots "$source_url" > "$ts_file" 2>/dev/null || true
+
+  if [ ! -s "$ts_file" ]; then
+    asset_warn yellow "no wayback snapshots for $source_url"
+    asset_log_http_failure "$json_file" "$post_id" "$source_url" "$destination_path" "" "no wayback snapshots"
+    rm -rf "$tmp_dir"
+    return 0
+  fi
+
+  sort -ru "$ts_file" -o "$ts_file"
+
+  unique_hashes=""
+  unique_count=0
+  delay="${WAYBACK_DELAY:-${DELAY:-1}}"
+
+  while IFS= read -r ts; do
+    [ -n "$ts" ] || continue
+    wb_url="https://web.archive.org/web/${ts}id_/${source_url}"
+    http_code="$(curl -sS -L -o "$body_file" -w '%{http_code}' \
+      --max-time "${WAYBACK_FETCH_TIMEOUT:-60}" "$wb_url" 2>/dev/null || echo 0)"
+    [ "$http_code" = "200" ] || { sleep "$delay"; continue; }
+    h="$(sha256sum "$body_file" | awk '{print $1}')"
+    case " $unique_hashes " in
+      *" $h "*) ;;
+      *)
+        unique_hashes="$unique_hashes $h"
+        unique_count=$((unique_count + 1))
+        ;;
+    esac
+    if [ ! -s "$latest_file" ]; then
+      cp "$body_file" "$latest_file"
+    fi
+    sleep "$delay"
+  done < "$ts_file"
+
+  if [ ! -s "$latest_file" ]; then
+    asset_warn red "all wayback snapshots failed for $source_url"
+    asset_log_http_failure "$json_file" "$post_id" "$source_url" "$destination_path" "" "all wayback snapshots failed"
+    rm -rf "$tmp_dir"
+    return 0
+  fi
+
+  if [ "$expects_image" = "1" ] && ! asset_file_looks_like_image "$latest_file"; then
+    asset_warn yellow "wayback asset at $source_url did not look like image data"
+    asset_log_http_failure "$json_file" "$post_id" "$source_url" "$destination_path" "200" "did not look like image data"
+    rm -rf "$tmp_dir"
+    return 0
+  fi
+
+  if [ "$unique_count" -gt 1 ]; then
+    asset_warn yellow "wayback snapshots differ for $source_url ($unique_count distinct 200-OK payloads); kept latest"
+    asset_log_http_failure "$json_file" "$post_id" "$source_url" "$destination_path" "200" "wayback snapshots differ ($unique_count distinct payloads); kept latest"
+  fi
+
+  ensure_dir "$(dirname "$destination_path")"
+  mv "$latest_file" "$destination_path"
+  printf '%bDownloaded %s%b\n' "$CLR_GREEN" "$destination_path" "$CLR_RESET"
+  rm -rf "$tmp_dir"
+}
+
 sync_assets_page_json_file() {
   local json_file="$1" page_dir rows_file row post_id kind raw_url profile_id filename_orig filename_disk storage expects_image
   local target_name target_path resolved_url relpath hook_relpath
@@ -322,7 +411,11 @@ sync_assets_page_json_file() {
     fi
 
     resolved_url="$(asset_resolve_url "$raw_url")"
-    asset_download_if_missing "$resolved_url" "$target_path" "$expects_image" "$json_file" "$post_id"
+    if adapter_asset_use_wayback "$resolved_url"; then
+      asset_wayback_download_if_missing "$resolved_url" "$target_path" "$expects_image" "$json_file" "$post_id"
+    else
+      asset_download_if_missing "$resolved_url" "$target_path" "$expects_image" "$json_file" "$post_id"
+    fi
   done < "$rows_file"
 
   rm -f "$rows_file"

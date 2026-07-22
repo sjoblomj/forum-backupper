@@ -61,6 +61,7 @@ wayback_cdx_stream_snapshots() {
       [ -z "${u:-}" ] && continue
       raw=$((raw + 1))
       if filter_url "$u"; then
+        u="$(normalize_url "$u")"
         printf '%s\t%s\n' "$u" "$ts"
         kept=$((kept + 1))
       fi
