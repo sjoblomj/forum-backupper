@@ -3,12 +3,14 @@ set -eu
 #set -x
 
 VERBOSE=false
+JSON_OUTPUT=false
 MODE="sync"
 CONF=""
 TARGET=""
+TARGET_JSON=""
 
 usage() {
-  echo "Usage: $0 [--sync|--convert|--validate|--sync-assets] [--verbose] [--target <path>] <config-file>"
+  echo "Usage: $0 [--sync|--convert|--validate|--sync-assets] [--verbose] [--json] [--target <path>] <config-file>"
   echo
   echo "Options:"
   echo "  -h, --help        Show this help message and exit"
@@ -17,8 +19,14 @@ usage() {
   echo "  --validate        Validates that page.json is correct"
   echo "  --sync-assets     Download missing assets referenced by page.json"
   echo "  --verbose         Enable verbose output"
+  echo "  --json            Write validation failures to a JSON report file"
+  echo "                    named validation-<config>-<timestamp>.json"
+  echo "                    (only valid with --validate)"
   echo "  --target <path>   Limit --convert/--validate to a single page.html/page.json"
-  echo "                    file or to a directory walked recursively"
+  echo "                    file, a directory walked recursively, or a validation JSON"
+  echo "                    report file produced by --json. When a JSON report is given,"
+  echo "                    only the files listed in it are processed, and --validate"
+  echo "                    overwrites it with fresh results."
 }
 
 while [ "$#" -gt 0 ]; do
@@ -32,6 +40,7 @@ while [ "$#" -gt 0 ]; do
     --validate) MODE="validate" ;;
     --sync-assets) MODE="sync-assets" ;;
     --verbose) VERBOSE=true ;;
+    --json) JSON_OUTPUT=true ;;
     --target)
       if [ "$#" -lt 2 ]; then
         echo "--target requires a path argument" >&2
@@ -51,8 +60,36 @@ if [ -z "$CONF" ]; then
   exit 1
 fi
 
-if [ -n "$TARGET" ] && [ "$MODE" != "convert" ] && [ "$MODE" != "validate" ]; then
+# Detect whether --target points to a validation JSON report (a JSON array
+# produced by a previous --validate --json run). If so, promote it to
+# TARGET_JSON so the modes can read the file list from it and (for
+# --validate) overwrite it in-place, while TARGET is cleared so the
+# ordinary page.html / page.json / directory handling is not triggered.
+if [ -n "$TARGET" ] && [ -f "$TARGET" ]; then
+  _tbn="$(basename "$TARGET")"
+  if [ "$_tbn" != "page.json" ] && [ "$_tbn" != "page.html" ] && \
+     [[ "$_tbn" == *.json ]] && \
+     jq -e 'type == "array"' "$TARGET" >/dev/null 2>&1; then
+    TARGET_JSON="$TARGET"
+    TARGET=""
+  fi
+  unset _tbn
+fi
+export TARGET_JSON
+
+if [ -n "$TARGET_JSON" ] && ! jq -e 'length > 0' "$TARGET_JSON" >/dev/null 2>&1; then
+  echo "Warning: JSON report is empty, nothing to $MODE: $TARGET_JSON" >&2
+  exit 0
+fi
+
+if { [ -n "$TARGET" ] || [ -n "$TARGET_JSON" ]; } && \
+   [ "$MODE" != "convert" ] && [ "$MODE" != "validate" ]; then
   echo "--target is only supported with --convert or --validate" >&2
+  exit 1
+fi
+
+if $JSON_OUTPUT && [ "$MODE" != "validate" ]; then
+  echo "--json is only supported with --validate" >&2
   exit 1
 fi
 
@@ -80,7 +117,7 @@ case "$MODE" in
       run_wayback_sync_mode
       trap 'worklist_cleanup' EXIT
       run_convert_mode
-      worklist_for_each_page_dir validate_and_queue_assets_page_dir
+      worklist_for_each_page_dir validate_and_queue_assets_page_dir || true
       worklist_for_each_page_dir sync_assets_page_dir
       worklist_cleanup
       trap - EXIT
@@ -99,7 +136,7 @@ case "$MODE" in
       trap 'worklist_cleanup' EXIT
       run_sync_mode
       worklist_for_each_page_dir process_page_dir
-      worklist_for_each_page_dir validate_and_queue_assets_page_dir
+      worklist_for_each_page_dir validate_and_queue_assets_page_dir || true
       worklist_for_each_page_dir sync_assets_page_dir
       worklist_cleanup
       trap - EXIT
@@ -119,14 +156,34 @@ case "$MODE" in
     worklist_init
     trap 'worklist_cleanup' EXIT
     run_convert_mode "$TARGET"
-    worklist_for_each_page_dir validate_page_dir
-    worklist_cleanup
-    trap - EXIT
+    if [ -n "$TARGET_JSON" ]; then
+      # When a JSON report was given as --target, update it in-place after
+      # conversion by running validation over the same file list.
+      JSON_OUTPUT_FILE="$TARGET_JSON"
+      export JSON_OUTPUT_FILE
+      worklist_cleanup
+      trap - EXIT
+      run_validate_mode ""
+    else
+      worklist_for_each_page_dir validate_page_dir
+      worklist_cleanup
+      trap - EXIT
+    fi
   ;;
   validate)
     source "./lib/common.sh"
     source "./validators/html_to_markdown.sh"
     [ -f "./validators/$ADAPTER.sh" ] && source "./validators/$ADAPTER.sh"
+    if [ -n "$TARGET_JSON" ]; then
+      # Overwrite the JSON report in-place; no new timestamped file needed.
+      JSON_OUTPUT_FILE="$TARGET_JSON"
+      export JSON_OUTPUT_FILE
+    elif $JSON_OUTPUT; then
+      _conf_name="$(basename "$CONF" .conf)"
+      JSON_OUTPUT_FILE="validation-${_conf_name}-$(date -u +%Y%m%dT%H%M%SZ).json"
+      export JSON_OUTPUT_FILE
+      unset _conf_name
+    fi
     run_validate_mode "$TARGET"
   ;;
   sync-assets)

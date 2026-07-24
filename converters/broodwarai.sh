@@ -1156,6 +1156,12 @@ run_convert_mode() {
   : "${OUTPUT_DIR:?OUTPUT_DIR is required}"
   [ -d "$OUTPUT_DIR" ] || { echo "Output dir not found: $OUTPUT_DIR" >&2; exit 1; }
 
+  # JSON report target: convert only the topic dirs listed in the report.
+  if [ -n "${TARGET_JSON:-}" ]; then
+    convert_topics_from_json_target
+    return
+  fi
+
   for board_dir in "$OUTPUT_DIR"/*/; do
     [ -d "$board_dir" ] || continue
     bname="$(basename "$board_dir")"

@@ -16,6 +16,7 @@ worklist_add_page_dir() {
 worklist_for_each_page_dir() {
   callback="$1"
   batch_file=""
+  local _had_failure=0
 
   [ -n "${WORKLIST_FILE:-}" ] || return 0
   [ -f "$WORKLIST_FILE" ] || return 0
@@ -25,10 +26,11 @@ worklist_for_each_page_dir() {
   : > "$WORKLIST_FILE"
 
   while IFS= read -r -d '' page_dir; do
-    "$callback" "$page_dir"
+    "$callback" "$page_dir" || _had_failure=1
   done < "$batch_file"
 
   rm -f "$batch_file"
+  return "$_had_failure"
 }
 
 worklist_cleanup() {

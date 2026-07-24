@@ -246,9 +246,15 @@ PY
 # layout: walk topic dirs and emit one page.json per topic.
 run_convert_mode() {
   : "${OUTPUT_DIR:?OUTPUT_DIR is required}"
-  : "${BOARDS:?BOARDS is required}"
   [ -d "$OUTPUT_DIR" ] || { echo "Output dir not found: $OUTPUT_DIR" >&2; exit 1; }
 
+  # JSON report target: convert only the topic dirs listed in the report.
+  if [ -n "${TARGET_JSON:-}" ]; then
+    convert_topics_from_json_target
+    return
+  fi
+
+  : "${BOARDS:?BOARDS is required}"
   board_id="$(echo "$BOARDS" | awk '{print $1}')"
   board_name="$(get_board_name "$board_id" | sanitize_filepath)"
   board_dir="$OUTPUT_DIR/${board_id} - ${board_name}"

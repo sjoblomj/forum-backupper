@@ -27,9 +27,56 @@ process_page_dir() {
   convert_page_dir "$1"
 }
 
+# JSON-report-target handler for standard (page.html-based) adapters that
+# use thread_to_json. Called by run_convert_mode when TARGET_JSON is set.
+convert_pages_from_json_target() {
+  local _jt_dir
+  while IFS= read -r _jt_dir; do
+    [ -n "$_jt_dir" ] || continue
+    _jt_dir="$(dirname "$_jt_dir")"
+    [ -d "$_jt_dir" ] || { echo "Directory not found: $_jt_dir" >&2; continue; }
+    convert_page_dir "$_jt_dir"
+  done < <(jq -r '.[].file' "$TARGET_JSON" | sort -u)
+}
+
+# Shared JSON-report-target handler for adapters that use topic_to_json
+# rather than thread_to_json. Reads unique page.json paths from TARGET_JSON,
+# converts each containing directory via the adapter's topic_to_json, and
+# skips topics that produce no parseable posts. Adapter run_convert_mode
+# overrides call this and return immediately afterwards.
+convert_topics_from_json_target() {
+  local _jt_path _jt_dir _jt_out _jt_tmp _jt_count
+  while IFS= read -r _jt_path; do
+    [ -n "$_jt_path" ] || continue
+    _jt_dir="$(dirname "$_jt_path")"
+    [ -d "$_jt_dir" ] || { echo "Directory not found: $_jt_dir" >&2; continue; }
+    _jt_out="${_jt_dir}/page.json"
+    _jt_tmp="${_jt_out}.tmp.$$"
+    printf 'Converting %s\n' "$(basename "$_jt_dir")"
+    if ! topic_to_json "$_jt_dir" > "$_jt_tmp"; then
+      rm -f "$_jt_tmp"
+      continue
+    fi
+    _jt_count="$(jq '.posts | length' "$_jt_tmp" 2>/dev/null || echo 0)"
+    if [ "$_jt_count" -eq 0 ]; then
+      printf '  skipping topic: no parseable posts\n'
+      rm -f "$_jt_tmp"
+      continue
+    fi
+    mv "$_jt_tmp" "$_jt_out"
+    worklist_add_page_dir "$_jt_dir"
+  done < <(jq -r '.[].file' "$TARGET_JSON" | sort -u)
+}
+
 run_convert_mode() {
   local target="${1:-}"
   local scan_root
+
+  # JSON report target: convert only the page dirs listed in the report.
+  if [ -n "${TARGET_JSON:-}" ]; then
+    convert_pages_from_json_target
+    return
+  fi
 
   if [ -n "$target" ]; then
     if [ -f "$target" ]; then

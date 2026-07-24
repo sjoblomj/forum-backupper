@@ -293,14 +293,116 @@ validate_page_dir() {
   validate_page_json_file "$json_file"
 }
 
+# Opens the JSON report file as a valid (empty) JSON array.
+# Must be called once before any _append_errors_to_json_file calls.
+_init_json_report() {
+  [ -n "${JSON_OUTPUT_FILE:-}" ] || return 0
+  printf '[\n]\n' > "$JSON_OUTPUT_FILE"
+  _JSON_FIRST_ENTRY=true
+}
+
+# Parses validation error lines from stderr_file and appends JSON error
+# objects directly to JSON_OUTPUT_FILE as they are found. WARNING lines
+# are skipped. _init_json_report must have been called first.
+_append_errors_to_json_file() {
+  local stderr_file="$1"
+  [ -n "${JSON_OUTPUT_FILE:-}" ] || return 0
+  local line file post_id message entry
+
+  while IFS= read -r line; do
+    [ -n "$line" ] || continue
+    # Skip WARNING lines emitted by warn_bracketed_urls_in_page_json
+    case "$line" in
+      *": WARNING: "*) continue ;;
+    esac
+    # Match: <file> post <post_id>: <message>
+    if [[ "$line" =~ ^(.+)" post "([0-9]+)": "(.+)$ ]]; then
+      file="${BASH_REMATCH[1]}"
+      post_id="${BASH_REMATCH[2]}"
+      message="${BASH_REMATCH[3]}"
+      entry="$(jq -cn --arg f "$file" --argjson p "$post_id" --arg e "$message" \
+        '{"file": $f, "post_number": $p, "error": $e}')"
+    # Match: Invalid page JSON: <file>
+    elif [[ "$line" =~ ^"Invalid page JSON: "(.+)$ ]]; then
+      file="${BASH_REMATCH[1]}"
+      entry="$(jq -cn --arg f "$file" --arg e "Invalid page JSON" \
+        '{"file": $f, "post_number": null, "error": $e}')"
+    # Match: No posts found in <file>
+    elif [[ "$line" =~ ^"No posts found in "(.+)$ ]]; then
+      file="${BASH_REMATCH[1]}"
+      entry="$(jq -cn --arg f "$file" --arg e "No posts found" \
+        '{"file": $f, "post_number": null, "error": $e}')"
+    else
+      continue
+    fi
+
+    # Strip the trailing ']\n' (2 bytes) so the new entry is inserted
+    # before the closing bracket, keeping the file valid JSON at all times.
+    truncate -s -2 "$JSON_OUTPUT_FILE"
+    if ${_JSON_FIRST_ENTRY:-true}; then
+      printf '  %s\n]\n' "$entry" >> "$JSON_OUTPUT_FILE"
+      _JSON_FIRST_ENTRY=false
+    else
+      printf ', %s\n]\n' "$entry" >> "$JSON_OUTPUT_FILE"
+    fi
+  done < "$stderr_file"
+}
+
+# Prints a confirmation message. The JSON array is kept valid throughout
+# the run, so no additional writes are needed here.
+_finalize_json_report() {
+  [ -n "${JSON_OUTPUT_FILE:-}" ] || return 0
+  printf 'JSON report written to %s\n' "$JSON_OUTPUT_FILE"
+}
+
 run_validate_mode() {
   local target="${1:-}"
   local page_json found failed err_file scan_root
+
+  # JSON report target: read the file list now, before _init_json_report
+  # overwrites the report file with an empty array.
+  local _jt_files_tmp=""
+  if [ -n "${TARGET_JSON:-}" ]; then
+    _jt_files_tmp="$(mktemp)"
+    jq -r '.[].file' "$TARGET_JSON" | sort -u > "$_jt_files_tmp"
+
+    _init_json_report
+
+    found=0
+    failed=0
+    while IFS= read -r page_json; do
+      [ -n "$page_json" ] || continue
+      if [ ! -f "$page_json" ]; then
+        echo "File from JSON report not found: $page_json" >&2
+        continue
+      fi
+      found=1
+      err_file="$(mktemp)"
+      if validate_page_json_file "$page_json" 2>"$err_file"; then
+        if $VERBOSE; then
+          printf 'Validating %s - \033[32mOK\033[0m\n' "$page_json"
+        fi
+      else
+        failed=1
+        printf 'Validating %s - \033[31mERROR\033[0m\n' "$page_json"
+      fi
+      [ -s "$err_file" ] && cat "$err_file" >&2
+      _append_errors_to_json_file "$err_file"
+      rm -f "$err_file"
+    done < "$_jt_files_tmp"
+    rm -f "$_jt_files_tmp"
+    _finalize_json_report
+    [ "$failed" -eq 0 ] || exit 1
+    return
+  fi
+
+  _init_json_report
 
   if [ -n "$target" ]; then
     if [ -f "$target" ]; then
       [ "$(basename "$target")" = "page.json" ] || {
         echo "--target file must be named page.json: $target" >&2
+        _finalize_json_report
         exit 1
       }
       err_file="$(mktemp)"
@@ -314,7 +416,9 @@ run_validate_mode() {
         failed=1
       fi
       [ -s "$err_file" ] && cat "$err_file" >&2
+      _append_errors_to_json_file "$err_file"
       rm -f "$err_file"
+      _finalize_json_report
       [ "$failed" -eq 0 ] || exit 1
       return
     fi
@@ -322,11 +426,13 @@ run_validate_mode() {
       scan_root="$target"
     else
       echo "Target not found: $target" >&2
+      _finalize_json_report
       exit 1
     fi
   else
     [ -d "$OUTPUT_DIR" ] || {
       echo "Output dir not found: $OUTPUT_DIR" >&2
+      _finalize_json_report
       exit 1
     }
     scan_root="$OUTPUT_DIR"
@@ -349,13 +455,16 @@ run_validate_mode() {
     # lines (e.g. from warn_bracketed_urls_in_page_json) are informative
     # and must remain visible even when the file otherwise validates OK.
     [ -s "$err_file" ] && cat "$err_file" >&2
+    _append_errors_to_json_file "$err_file"
     rm -f "$err_file"
   done < <(find "$scan_root" -type f -name 'page.json' -print0)
 
-  [ "$found" -eq 1 ] || {
+  if [ "$found" -ne 1 ]; then
     echo "No page.json files found under $scan_root" >&2
+    _finalize_json_report
     exit 1
-  }
+  fi
 
+  _finalize_json_report
   [ "$failed" -eq 0 ] || exit 1
 }
