@@ -205,6 +205,43 @@ campaigncreations_pre_markdown_fixes() {
           -e 's|^Winmpq<br>$|<span style="text-decoration:underline">Winmpq</span><br>|' \
           -e 's|^Mpqdraft</span><br>$|<span style="text-decoration:underline">Mpqdraft</span><br>|'
     ;;
+    54181|54484|54485)
+      sed -e 's|\[youtube\]<a href="\([^"]*\)" class="postlink">\([^>]*\)</a>\[/youtube\]</div>|<a href="\1">\2</a>|g'
+    ;;
+    918)
+      sed -e 's|3 (Optional)\. |3. (Optional) |'
+    ;;
+    16799)
+      # The author used non-standard "3a." and "3b." markers for two
+      # alternative sub-steps of what is logically step 3. Pandoc does
+      # not recognise them as ordered-list markers and absorbs them as
+      # continuation text of item 2, shifting items 4–6 to 3–5.
+      # Restructure to a proper HTML <ol>: items 1–2, item 3 as an empty
+      # <li> containing a <ul> with the "3a."/"3b." sub-steps, then
+      # items 4–6. This preserves the original numbering throughout.
+      LC_ALL=C perl -pe '
+          s|^1\. (.*?)\s*<br>$|<ol>\n<li>$1</li>|;
+          s|^2\. (.*?)\s*<br>$|<li>$1</li>|;
+          s|^3a\. (.*?)\s*<br>$|<li><ul><li>3a. $1</li>|;
+          s|^3b\. (.*?)\s*<br>$|<li>3b. $1</li></ul></li>|;
+          s|^4\. (.*?)\s*<br>$|<li>$1</li>|;
+          s|^5\. (.*?)\s*<br>$|<li>$1</li>|;
+          s|^6\. (.*?)\s*<br>$|<li>$1</li>\n</ol>|;
+      '
+    ;;
+    41760)
+      sed -e "s|'<br>|<br>|"
+    ;;
+    15617)
+      sed -e 's|-<br>|N/A<br>|g'
+    ;;
+    51796)
+      sed -e 's|<img src="%5B/quote%5D[^>]*>||' \
+          -e 's|<img src="%5Bi%5D%5Balign=center%5DZeus%3A[^>]*>|<em class="text-italics">Zeus: Master of Olympus</em>|'
+    ;;
+    27751)
+      sed -e 's|<strong class="text-strong">\([0-9]*\.\) \([^<]*\)</strong>|\1 <strong class="text-strong">\2</strong>|g'
+    ;;
     29702)
       sed -e 's|<strong class="text-strong"><span style="text-decoration:underline">Character Related Items: <br>|<strong class="text-strong"><span style="text-decoration:underline">Character Related Items:</span></strong><br>|' \
           -e 's|^</span></strong> <br>$||'
@@ -308,6 +345,87 @@ while depth > 0:
     out.append("</li></ul>"); depth -= 1
 sys.stdout.write("".join(out))
 '
+    ;;
+    41871)
+      # The post ends with text immediately followed by two inline-attachment
+      # divs, with no <br> in between. Without a separator, pandoc emits
+      # "text*\[ATTACHMENT: ...\]*" where the "*" is not preceded by
+      # whitespace and is therefore not recognised as italic by GFM renderers.
+      # Insert a <br> before the first inline-attachment div so the attachment
+      # markers land on their own paragraph, matching every other post.
+      sed -e 's|screenshots<div class="inline-attachment"|screenshots<br><div class="inline-attachment"|'
+    ;;
+    54377)
+      # The post begins with an inline-attachment div immediately followed by
+      # text, with no <br> in between. Without a separator, pandoc emits
+      # "*\[ATTACHMENT: ...\]*text" where the closing "*" is not followed by
+      # whitespace and is therefore not recognised as italic by GFM renderers.
+      # Insert a <br> after the closing </div> of the attachment so the marker
+      # lands on its own paragraph, matching every other post.
+      sed -e 's|</div>I'\''m attaching|</div><br>I'\''m attaching|'
+    ;;
+    30168)
+      # The post has two ISSUES, each followed by a "Questions:" label and
+      # then a numbered sub-list. Because "Questions:" is only separated
+      # from the preceding item by a <br> (same block element), pandoc
+      # absorbs it as lazy continuation text of that item. This pushes the
+      # sub-questions' numbers up by one (1. becomes 2., etc.). Wrap each
+      # "Questions:" in <p> tags so it becomes a block-level paragraph,
+      # which terminates the preceding list and lets the sub-questions
+      # restart at 1.
+      sed -e 's|Questions:<br>|<p>Questions:</p>|g'
+    ;;
+    40414)
+      # Under Q2, "After some time:" appears between "2) Custom Maps" and
+      # a second "2) Custom Maps". Without a paragraph break before it,
+      # pandoc absorbs "After some time:" as lazy continuation of the
+      # "2) Custom Maps" item, renumbering the second "2)" to "3)". Wrap
+      # the label in <p> tags so it becomes a block-level separator,
+      # terminating the first list and letting the second "2) Custom Maps"
+      # start a new list at 2.
+      sed -e 's|After some time:<br>|<p>After some time:</p>|g'
+    ;;
+    25221)
+      # Item 2 in the original HTML has a non-breaking space (U+00A0)
+      # between the marker and the text ("2.\u00a0 StarCraft 2's
+      # terrain…"). Pandoc preserves the NBSP and then treats the item
+      # as sub-content of item 1 rather than a new top-level list item,
+      # renumbering items 3–6 to 2–5. Replace the NBSP with a regular
+      # space so all six items form a single ordered list.
+      LC_ALL=C sed -e 's/\xc2\xa0/ /g'
+    ;;
+    28006)
+      # The dragon slayer list uses zero-padded N) markers (01) through
+      # 16)). Strip the leading zero and convert ) to . so pandoc renders
+      # the items as a standard ordered list with unpadded numbers in
+      # plain text, matching what the validator can find from the
+      # original HTML.
+      perl -pe 's/\b0*([1-9][0-9]*)\) /$1. /g'
+    ;;
+    42187)
+      # The tracklist uses zero-padded N. markers (01. through 09.). Strip
+      # the leading zero so pandoc renders the items as a standard ordered
+      # list with unpadded numbers in plain text.
+      sed -E 's/0([1-9])\. /\1. /g'
+    ;;
+    43505)
+      # Item 8 is a phpBB cool-face emoji (<img alt="8)">), which pandoc
+      # converts to an inline image that absorbs into item 7 as
+      # sub-content, causing items 9-16 to be renumbered to 8-15.
+      # Replace the image with the literal text "8)" and then normalize
+      # all N) markers to N. so pandoc renders a single continuous
+      # ordered list.
+      sed -E \
+        -e 's|<img [^>]*alt="8\)"[^>]*>|8)|' \
+        -e 's/([0-9]+)\) /\1. /g'
+    ;;
+    52301)
+      # The "Old changes" list has two items both numbered 4). Renumber
+      # the second one to 5) and then convert all N) markers to N. so
+      # pandoc renders a properly numbered ordered list in plain text.
+      sed -E \
+        -e 's/4\) Another fix attempt/5) Another fix attempt/' \
+        -e 's/([0-9]+)\) /\1. /g'
     ;;
     *)  cat ;;
   esac
@@ -818,8 +936,71 @@ campaigncreations_post_markdown_fixes() {
         -e 's#<(https?://[^>[:space:]]+)>#[\1](\1)#g' \
         -e 's#<([A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]+)>#[\1](mailto:\1)#g' \
     | { case "$post_id" in
-          43751|43754|55872|50708|36612)
-            sed -E 's/^([+-]) /\\\1 /'
+          43751|43754|55872|50708|36612|\
+          9137|12906|12928|12941|20288|30890|43271|44867|45241|\
+          50183|52992|53857|66905|68773|68774)
+            # Posts where leading "+ " / "- " on a line is authorial
+            # punctuation (pros/cons bullets, section markers, etc.),
+            # not a markdown list. Escape the marker ("\+ " / "\- ")
+            # so it renders back to literal "+ " / "- " in plain text
+            # without triggering list parsing.
+            # The second sed handles the same markers when they appear
+            # inside a blockquote (">" prefix), e.g. "> + text".
+            sed -E 's/^([+-]) /\\\1 /' \
+              | sed -E 's/^(> *)\+ /\1\\+ /'
+          ;;
+          40418)
+            # The respondent only ticked certain poll options, leaving gaps
+            # (Q2: 1,2,4; Q3: 1,4,7; Q4: 1,4,6). Pandoc (html→gfm)
+            # preserves the original numbers in the markdown, but pandoc
+            # (gfm→plain) then re-renders them as a sequential ordered
+            # list (1,2,3). Escape the ")" so GFM no longer treats these
+            # as ordered-list markers; plain text then outputs the literal
+            # numbers (1, 2, 4 etc.), matching what the validator expects
+            # from the original HTML.
+            sed 's/^\([0-9]*\)) /\1\\) /'
+          ;;
+          24561)
+            # Inside the spoiler blockquote there are three separate 1–6
+            # ordered lists (groups: Four Guardians…Darm, Metallus…Razlia,
+            # Mad Tea Party…Rhea). The first group's items are already
+            # escaped by pandoc (html→gfm) as "1\. Four Guardians", so
+            # they render as literal text and stay separate. Groups 2 and 3
+            # are unescaped ordered-list items; a blank blockquote line
+            # (">   ") between them is not enough to reset the counter in
+            # CommonMark, so pandoc (gfm→plain) merges them into items
+            # 1–12 (Mad Tea Party becomes 7, etc.). Insert "> ---" between
+            # the groups to produce a thematic break that terminates the
+            # first list; group 3 then restarts at 1.
+            perl -0777 -pe \
+              's|(> 6\. Razlia[^\n]*\n)(>[ ]+\n)(> 1\. Mad Tea Party)|$1$2> ---\n$2$3|'
+          ;;
+          20134)
+            # Item 5 in the original HTML has no space between the marker
+            # and the text ("5.What Protoss unit…"). Pandoc (html→gfm)
+            # preserves this and then (gfm→plain) absorbs it as
+            # sub-content of item 4, renumbering item 6 to 5. Insert the
+            # missing space so all six items form a single ordered list.
+            sed -e 's/^5\.What /5. What /'
+          ;;
+
+          12642)
+            # The author used a bare "+" as a visual separator between
+            # two images. Pandoc (html→gfm) emits it as an empty list
+            # item "+  "; pandoc (gfm→plain) then drops the content.
+            # Escape it to "\+" so it survives as a literal "+" in
+            # plain text and the in-order segment check can find it.
+            sed 's/^+[[:space:]]*$/\\+/'
+          ;;
+          62485|8355|23041)
+            # Posts where one or more bare "-" lines appear — used as
+            # visual separators (8355, 62485) or as "N/A" placeholders
+            # in a structured table (23041). Pandoc (html→gfm) emits
+            # each as an empty list item "-  "; pandoc (gfm→plain) then
+            # drops the content, causing the in-order segment check to
+            # fail when searching for "-". Escape each bare dash to "\-"
+            # so it survives as a literal "-" in plain text.
+            sed 's/^-[[:space:]]*$/\\-/'
           ;;
           *)
             cat

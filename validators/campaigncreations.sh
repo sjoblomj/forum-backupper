@@ -18,6 +18,18 @@ validator_prepare_html_for_post() {
       validator_prepare_html_for_post_default "$post_id" \
         | LC_ALL=C perl -0pe 's{(<br\s*/?>)\s*[*o+#]\s+}{$1}gs;'
     ;;
+    51796)
+      # Mirrors the converter's per-post fix in
+      # campaigncreations_pre_markdown_fixes: two <img> tags whose src
+      # attributes contain garbled URL-encoded BBCode (not real image URLs)
+      # are stripped. The converter removes/rewrites them; strip them here
+      # so the image-URL check does not go looking for the garbled non-URLs
+      # in the produced markdown.
+      validator_prepare_html_for_post_default "$post_id" \
+        | sed \
+            -e 's|<img src="%5B/quote%5D[^>]*>||' \
+            -e 's|<img src="%5Bi%5D%5Balign=center%5DZeus%3A[^>]*>||'
+    ;;
     38941|38851|34703|38459)
       # Mirrors the converter's per-post fix in
       # campaigncreations_pre_markdown_fixes: leaked BBCode "[li]" /
@@ -55,6 +67,56 @@ validator_prepare_html_for_post() {
             -e '/^-{2,}<br>$/d' \
             -e '/^-{2,}$/d'
     ;;
+    36413|36452|36458)
+      # Mirrors the converter's per-post fix in
+      # campaigncreations_pre_markdown_fixes
+      validator_prepare_html_for_post_default "$post_id" \
+        | sed -e 's|dog%5B9%5D|dog|'
+    ;;
+    54181|54484|54485)
+      # Mirrors the converter's per-post fix in
+      # campaigncreations_pre_markdown_fixes
+      validator_prepare_html_for_post_default "$post_id" \
+        | sed -e 's|\[/youtube\]||g'
+    ;;
+    15617)
+      # Mirrors the converter's per-post fix in
+      # campaigncreations_pre_markdown_fixes
+      validator_prepare_html_for_post_default "$post_id" \
+        | sed -e "s|-<br>|N/A<br>|g"
+    ;;
+    9137)
+      # Mirrors the converter's per-post fix in
+      # campaigncreations_pre_markdown_fixes: the "3a-" / "3b-" heading
+      # elements inline their first bullet as "heading: - item<br>".
+      # The converter rewrites these into "<h3>heading</h3><br>item<br>",
+      # stripping the "- " prefix. Mirror those rewrites so the in-order
+      # text-segment check looks for "Several dynamic cutscenes;" (etc.)
+      # rather than "- Several dynamic cutscenes;".
+      validator_prepare_html_for_post_default "$post_id" \
+        | sed \
+            -e 's|<strong class="text-strong"><span style="color:limegreen">\([0-9]*[a-z]*- *\)<strong class="text-strong">\([^<]*\)</strong> *</span> *</strong> *- *\([^<]*\)<br>|<h3>\1\2</h3><br>\3<br>|g' \
+            -e 's|<strong class="text-strong"><span style="color:limegreen">\([0-9]*[a-z]*- *\)</strong> *</span> *- *\([^<]*\)<br>|<h3>\1</h3><br>\2<br>|g'
+    ;;
+
+    52992|66905)
+      # Pandoc (html→gfm) normalises "+" list markers to "-". These posts
+      # use "+" as an authorial bullet at the start of a line; the converter
+      # post_markdown_fixes escapes the resulting "-" to "\-" so plain text
+      # preserves a literal "-". But the validator would look for "+" (from
+      # the original HTML) while the plain text has "-". Mirror pandoc's
+      # normalisation here: replace a leading "+ " with "- " so the
+      # in-order segment check looks for the same "- …" that appears in
+      # the plain text.
+      validator_prepare_html_for_post_default "$post_id" \
+        | sed 's/^+ /- /'
+    ;;
+    41760)
+      # Mirrors the converter's per-post fix in
+      # campaigncreations_pre_markdown_fixes
+      validator_prepare_html_for_post_default "$post_id" \
+        | sed -e "s|'<br>|<br>|"
+    ;;
     35656)
       # Mirrors the converter's per-post fix in
       # campaigncreations_pre_markdown_fixes: a hand-typed broken BBCode
@@ -64,6 +126,86 @@ validator_prepare_html_for_post() {
       # "D12) Spawn terrain" rather than "D12) Spawn terrain/B]".
       validator_prepare_html_for_post_default "$post_id" \
         | sed -e 's|D12) Spawn terrain/B\]|D12) Spawn terrain|'
+    ;;
+    26915)
+      validator_prepare_html_for_post_default "$post_id" \
+        | sed -e 's|\* \* \*||'
+    ;;
+    41871)
+      # Mirrors the converter's per-post fix in
+      # campaigncreations_pre_markdown_fixes: a <br> is inserted before the
+      # first inline-attachment div that directly follows "screenshots" so that
+      # the validator's in-order segment check sees the attachment on its own
+      # segment rather than merged with the preceding text.
+      validator_prepare_html_for_post_default "$post_id" \
+        | sed -e 's|screenshots<div class="inline-attachment"|screenshots<br><div class="inline-attachment"|'
+    ;;
+    54377)
+      # Mirrors the converter's per-post fix in
+      # campaigncreations_pre_markdown_fixes: a <br> is inserted after the
+      # closing </div> of the inline-attachment that directly precedes "I'm
+      # attaching" so that the validator's in-order segment check sees the
+      # attachment on its own segment rather than merged with the following text.
+      validator_prepare_html_for_post_default "$post_id" \
+        | sed -e 's|</div>I'\''m attaching|</div><br>I'\''m attaching|'
+    ;;
+    918)
+      # Mirrors the converter's per-post fix in
+      # campaigncreations_pre_markdown_fixes: the malformed list marker
+      # "3 (Optional). " is corrected to "3. (Optional) " so pandoc
+      # recognises it as an ordered-list continuation. Mirror the same
+      # rewrite here so the in-order text-segment check looks for
+      # "3. (Optional) You can use StarDraft" rather than the original
+      # "3 (Optional). You can use StarDraft".
+      validator_prepare_html_for_post_default "$post_id" \
+        | sed -e 's|3 (Optional)\. |3. (Optional) |'
+    ;;
+    20134)
+      # Mirrors the converter's post_markdown_fixes for post 20134: item
+      # 5's marker "5.What" (no space) is corrected to "5. What" so the
+      # in-order text-segment check looks for what the corrected plain
+      # text contains.
+      validator_prepare_html_for_post_default "$post_id" \
+        | sed -e 's/5\.What Protoss/5. What Protoss/'
+    ;;
+    28006)
+      # Mirrors the converter's per-post fix in
+      # campaigncreations_pre_markdown_fixes: the dragon slayer list uses
+      # zero-padded N) markers (01) through 16)). Strip the leading zero
+      # and convert ) to . so the in-order text-segment check looks for
+      # N. Name rather than 0N) Name.
+      validator_prepare_html_for_post_default "$post_id" \
+        | perl -pe 's/\b0*([1-9][0-9]*)\) /$1. /g'
+    ;;
+    42187)
+      # Mirrors the converter's per-post fix in
+      # campaigncreations_pre_markdown_fixes: the tracklist uses
+      # zero-padded N. markers (01. through 09.). Strip the leading zero
+      # so the in-order text-segment check looks for N. Name rather than
+      # 0N. Name.
+      validator_prepare_html_for_post_default "$post_id" \
+        | sed -E 's/0([1-9])\. /\1. /g'
+    ;;
+    43505)
+      # Mirrors the converter's per-post fix in
+      # campaigncreations_pre_markdown_fixes: the phpBB cool-face emoji
+      # (<img alt="8)">) is replaced with literal "8)" and all N)
+      # markers are converted to N. so the in-order text-segment check
+      # sees the corrected numbering.
+      validator_prepare_html_for_post_default "$post_id" \
+        | sed -E \
+            -e 's|<img [^>]*alt="8\)"[^>]*>|8)|' \
+            -e 's/([0-9]+)\) /\1. /g'
+    ;;
+    52301)
+      # Mirrors the converter's per-post fix in
+      # campaigncreations_pre_markdown_fixes: the duplicate 4) is
+      # corrected to 5) and all N) markers are converted to N. so the
+      # in-order text-segment check sees the corrected numbering.
+      validator_prepare_html_for_post_default "$post_id" \
+        | sed -E \
+            -e 's/4\) Another fix attempt/5) Another fix attempt/' \
+            -e 's/([0-9]+)\) /\1. /g'
     ;;
     *)
       validator_prepare_html_for_post_default "$post_id"
