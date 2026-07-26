@@ -25,8 +25,70 @@ warcraft2_online_strip_phpsessid() {
 # pandoc emits a normal Markdown link rather than dropping the embed URL
 # (and so the generic iframe rewriter does not turn it into a link to
 # the /embed/ URL with the bare URL as label).
+#
+# When the original post pasted a YouTube share link (the "Share" button
+# produces a URL like https://youtu.be/ID?si=TOKEN), SMF's embed BBCode
+# only consumes up to and including the leading "s" of "si=", leaving a
+# stray "i=TOKEN" text node immediately after the embed. That text is
+# tracking noise, not post content, so it is dropped here as part of the
+# same substitution. Left in place, pandoc emits it directly abutting the
+# link's closing ")" with no separating space (e.g. "...)i=TOKEN"), which
+# is later mis-rendered by `pandoc --to=plain` (see validators/
+# html_to_markdown.sh) and trips the in-order text-segment check.
+# A second, rarer embed shape is a playlist rather than a single video:
+#   src="https://www.youtube.com/embed?listType=playlist&list=ID"
+# which is rewritten to a plain link to the playlist page.
 warcraft2_online_rewrite_youtube_embeds() {
-  sed -E 's#<div[^>]*><div class="yt-wrapper"><iframe[^>]*[[:space:]]src="https://www\.youtube\.com/embed/([A-Za-z0-9_-]+)"[^>]*></iframe></div></div>#<a href="https://www.youtube.com/watch?v=\1">YouTube</a>#g'
+  sed -E '
+    s#<div[^>]*><div class="yt-wrapper"><iframe[^>]*[[:space:]]src="https://www\.youtube\.com/embed/([A-Za-z0-9_-]+)"[^>]*></iframe></div></div>(i=[A-Za-z0-9_-]{6,20})?#<a href="https://www.youtube.com/watch?v=\1">YouTube</a>#g
+    s#<div[^>]*><div class="yt-wrapper"><iframe[^>]*[[:space:]]src="https://www\.youtube\.com/embed\?listType=playlist&list=([A-Za-z0-9_-]+)"[^>]*></iframe></div></div>#<a href="https://www.youtube.com/playlist?list=\1">YouTube</a>#g
+  '
+}
+
+# Rewrites the mangled [tweet]ID[/tweet] BBCode that SMF renders as:
+#   <a href="http://[tweet" class="bbc_link" ...>ID[/tweet]]</a>
+#   <blockquote class="twitter-tweet">…</blockquote>
+#   <script …></script>[/url]
+# The href "http://[tweet" is junk (the opening [tweet] BBCode tag got
+# embedded verbatim into the href value). The tweet ID is recoverable
+# from the link text before "[/tweet]]". The blockquote already carries
+# the tweet body, so only the anchor needs fixing: it is rewritten to a
+# canonical https://twitter.com/i/web/status/ID link so the markdown
+# contains a valid URL and the validator's URL-presence check is
+# satisfied. The matching rewrite in validator_prepare_html_for_post_default
+# applies the same transformation to content.orig so the URL collector
+# extracts the corrected URL rather than the junk "http://[tweet" href.
+#
+# Some occurrences carry extra junk: a stray "]" or "/photo/N]" tail
+# before the (sometimes missing) </a>, and/or a literal "Invalid Tweet
+# ID[/url]" fallback string SMF glued on right after — with no
+# separating whitespace. Left in place, that abutting "[/url]" text
+# makes pandoc's plain-text re-render escape the leading "[" (emitting
+# "\[/url]"), which breaks the validator's in-order text-segment check
+# even though the link itself is now valid. The first rule below covers
+# the common clean case (anchor closes immediately, no junk); the
+# second is a permissive fallback that just fixes the href for any
+# other tail shape; the third drops the "Invalid Tweet ID[/url]" fallback
+# text outright, since it is SMF-generated noise, not real post content.
+warcraft2_online_rewrite_tweet_embeds() {
+  sed -E '
+    s|<a href="http://\[tweet" class="bbc_link" target="_blank" rel="noopener noreferrer">([0-9]+)\[/tweet\]\]</a>|<a href="https://twitter.com/i/web/status/\1">https://twitter.com/i/web/status/\1</a>|g
+    s|<a href="http://\[tweet" class="bbc_link" target="_blank" rel="noopener noreferrer">([0-9]+)|<a href="https://twitter.com/i/web/status/\1">\1|g
+    s|Invalid Tweet ID\[/url\]||g
+  '
+}
+
+# Separates "!" from a following <a> tag so pandoc does not interpret
+# it as image syntax (![...](...)) and drop the "!".
+warcraft2_online_separate_exclamation_links() {
+  sed -E 's#!(<a)#! \1#g'
+}
+
+# Merges a trailing closing parenthesis into a Wikipedia-style URL that
+# SMF auto-linked but truncated at the "(", leaving the ")" as a stray
+# text node (e.g. <a href="...MPQ_(file_format">...</a>) ).
+warcraft2_online_fix_parenthetical_links() {
+  sed -E 's#<a href="([^"]*\([^"]*)"[^>]*>([^<]*)</a>\)#<a href="\1)">\2)</a>#g'
 }
 
 # Rewrites <iframe src="URL" ...></iframe> to <a href="URL">URL</a> so
@@ -59,19 +121,79 @@ warcraft2_online_collapse_aeva() {
 # in validators/warcraft2-online.sh strips the plain-text variant on
 # the validation side so the segment-order check does not look for the
 # missing "Quote" word.
+#
+# Both header variants' text may have a literal <br /> inside it (SMF
+# sometimes wraps the "Quote from: NAME link=topic=... date=..." line),
+# so the "no '<'" character class is widened to also accept <br /> tags
+# in place of a plain character.
+#
+# The footer is normally a matched pair of divs, but a small number of
+# posts have their content truncated right at "<div class="quotefooter">
+# <div class="botslice_quote"></div>" with the outer </div> missing
+# entirely (the source HTML itself is cut off there); the second footer
+# rule below is a fallback that strips that truncated form when it is
+# the very end of the post content.
 warcraft2_online_strip_quote_chrome() {
   sed -E '
-    s#<div class="quoteheader"><div class="topslice_quote">([^<]*<a [^>]*>[^<]*</a>)</div></div>#<p>\1</p>#g
-    s#<div class="quoteheader"><div class="topslice_quote">[^<]*</div></div>##g
+    s#<div class="quoteheader"><div class="topslice_quote">(([^<]|<br[[:space:]]*/?>)*<a [^>]*>[^<]*</a>)</div></div>#<p>\1</p>#g
+    s#<div class="quoteheader"><div class="topslice_quote">([^<]|<br[[:space:]]*/?>)*</div></div>##g
     s#<div class="quotefooter"><div class="botslice_quote">[[:space:]]*</div></div>##g
+    s#<div class="quotefooter"><div class="botslice_quote">[[:space:]]*</div>$##
   '
 }
 
 # Unwraps SMF /me-action divs (<div class="meaction">* USER does X</div>),
 # leaving the inner action text in place. Without this, pandoc would
-# leave the raw <div> as inline HTML in the markdown output.
+# leave the raw <div> as inline HTML in the markdown output. Uses
+# div-depth tracking (rather than a "no '<'" character class) because
+# the action text commonly contains inline tags of its own, e.g. a
+# trailing smiley <img>, so a plain-text-only match would fail to find
+# the closing </div> and leave the whole div unstripped.
 warcraft2_online_strip_meaction_divs() {
-  sed -E 's#<div class="meaction">([^<]*)</div>#\1#g'
+  python3 -c '
+import re, sys
+
+text = sys.stdin.read()
+open_re  = re.compile(r"<div\b[^>]*>")
+close_re = re.compile(r"</div>")
+meaction_open_re = re.compile(r"<div class=\"meaction\">")
+
+def find_matching_close(s, start):
+    depth = 1
+    i = start
+    while i < len(s):
+        o = open_re.search(s, i)
+        c = close_re.search(s, i)
+        if c is None:
+            return -1
+        if o is not None and o.start() < c.start():
+            depth += 1
+            i = o.end()
+        else:
+            depth -= 1
+            if depth == 0:
+                return c.start()
+            i = c.end()
+    return -1
+
+def unwrap(s):
+    out, pos = [], 0
+    while True:
+        m = meaction_open_re.search(s, pos)
+        if not m:
+            out.append(s[pos:])
+            return "".join(out)
+        out.append(s[pos:m.start()])
+        inner_start = m.end()
+        close_start = find_matching_close(s, inner_start)
+        if close_start < 0:
+            out.append(s[m.start():])
+            return "".join(out)
+        out.append(unwrap(s[inner_start:close_start]))
+        pos = close_start + len("</div>")
+
+sys.stdout.write(unwrap(text))
+'
 }
 
 # Strips the SMF "Code: [Select]" header div that precedes every
@@ -280,53 +402,63 @@ def match_span_close(s, after_open):
             i = c.end()
     return -1
 
-out, pos = [], 0
-while True:
-    m = shadow_open.search(text, pos)
-    if not m:
-        out.append(text[pos:])
-        break
-    out.append(text[pos:m.start()])
-    open_start, open_end = m.start(), m.end()
-    close_start = match_span_close(text, open_end)
-    if close_start < 0:
-        out.append(text[open_start:])
-        break
-    close_end = close_start + len("</span>")
-    content = text[open_end:close_start]
-    contains_strong = "<strong" in content
+# Processes text-shadow spans in a single pass, recursing into each
+# span'"'"'s own content first so that nested text-shadow spans (e.g. a
+# negative-offset shadow span nested inside a positive-offset one) are
+# normalized before the outer span'"'"'s content/strong decision is made.
+# Without the recursion, whichever branch below embeds "content" verbatim
+# (the contains_strong/wrapped_excl/wrapped_extra cases) would leave any
+# nested text-shadow span raw and unprocessed, since the outer scan'"'"'s
+# position skips past the whole outer span in one jump.
+def process(text):
+    out, pos = [], 0
+    while True:
+        m = shadow_open.search(text, pos)
+        if not m:
+            out.append(text[pos:])
+            break
+        out.append(text[pos:m.start()])
+        open_start, open_end = m.start(), m.end()
+        close_start = match_span_close(text, open_end)
+        if close_start < 0:
+            out.append(text[open_start:])
+            break
+        close_end = close_start + len("</span>")
+        content = process(text[open_end:close_start])
+        contains_strong = "<strong" in content
 
-    before = text[:open_start]
-    l_open  = before.rfind("<strong>")
-    l_close = before.rfind("</strong>")
-    in_strong = l_open > l_close
-    after = text[close_end:]
-    n_open  = after.find("<strong>")
-    n_close = after.find("</strong>")
-    ends_strong = n_close != -1 and (n_open == -1 or n_close < n_open)
-    wrapped_excl = wrapped_extra = False
-    if in_strong and ends_strong:
-        inner_left  = before[l_open + len("<strong>"):]
-        inner_right = after[:n_close]
-        if inner_left.strip() == "" and inner_right.strip() == "":
-            wrapped_excl = True
+        before = text[:open_start]
+        l_open  = before.rfind("<strong>")
+        l_close = before.rfind("</strong>")
+        in_strong = l_open > l_close
+        after = text[close_end:]
+        n_open  = after.find("<strong>")
+        n_close = after.find("</strong>")
+        ends_strong = n_close != -1 and (n_open == -1 or n_close < n_open)
+        wrapped_excl = wrapped_extra = False
+        if in_strong and ends_strong:
+            inner_left  = before[l_open + len("<strong>"):]
+            inner_right = after[:n_close]
+            if inner_left.strip() == "" and inner_right.strip() == "":
+                wrapped_excl = True
+            else:
+                wrapped_extra = True
+
+        if contains_strong or wrapped_excl:
+            out.append(content)
+        elif wrapped_extra:
+            snippet = re.sub(r"\s+", " ", text[open_start:close_end])[:200]
+            label = ("post " + POST_ID + ": ") if POST_ID else ""
+            sys.stderr.write(label + "WARNING: text-shadow inside <strong> with"
+                             " surrounding bold text; left unchanged: "
+                             + snippet + "\n")
+            out.append(text[open_start:close_end])
         else:
-            wrapped_extra = True
+            out.append("<strong>" + content + "</strong>")
+        pos = close_end
+    return "".join(out)
 
-    if contains_strong or wrapped_excl:
-        out.append(content)
-    elif wrapped_extra:
-        snippet = re.sub(r"\s+", " ", text[open_start:close_end])[:200]
-        label = ("post " + POST_ID + ": ") if POST_ID else ""
-        sys.stderr.write(label + "WARNING: text-shadow inside <strong> with"
-                         " surrounding bold text; left unchanged: "
-                         + snippet + "\n")
-        out.append(text[open_start:close_end])
-    else:
-        out.append("<strong>" + content + "</strong>")
-    pos = close_end
-
-sys.stdout.write("".join(out))
+sys.stdout.write(process(text))
 '
 }
 
@@ -447,6 +579,14 @@ sys.stdout.write("".join(out))
 warcraft2_online_pre_markdown_fixes() {
   local post_id="$1"
   case "$post_id" in
+    60)
+      # A YouTube playlist embed's "list=" ID is truncated by SMF's
+      # embed BBCode parsing, leaving the tail of the ID ("QguZw") as a
+      # stray text node directly after the embed (same truncation
+      # quirk as the "i=TOKEN" share-link case handled generically in
+      # warcraft2_online_rewrite_youtube_embeds). Drop the noise text.
+      sed -e 's|</div></div>QguZw<br />|</div></div><br />|'
+    ;;
     68895)
       sed -e 's|<span style="text-shadow: red 1px 1px 1px"><span class="bbc_u"><strong>THIS HAS BEEN EDITED AND REUPLOADED FOR A BONUS MAP <br />AND YOU CAN NOW OPEN THESE MAPS WITH MAP EDITOR<br /></strong></span></span>|<strong>THIS HAS BEEN EDITED AND REUPLOADED FOR A BONUS MAP <br />AND YOU CAN NOW OPEN THESE MAPS WITH MAP EDITOR<br /></strong>|'
     ;;
@@ -477,14 +617,9 @@ warcraft2_online_pre_markdown_fixes() {
     38710|103194)
       sed -e 's|<br />+ |<br />+|g'
     ;;
-    17072|22181)
-      sed -e 's|.*|\.|'
-    ;;
-    22009)
-      sed -e 's|.*|ayyyy|'
-    ;;
     75598)
-      sed -e 's|<span style="text-shadow: red 1px 1px 1px"><strong></strong></span></strong>||' \
+      sed -e 's|ROUND 2|ROUND 2</strong></span>|' \
+          -e 's|<span style="text-shadow: red 1px 1px 1px"><strong></strong></span></strong></span>||' \
           -e 's|<table class="bbc_table"><tr><td>Guns + Omed<br />VS (BO3)<br />Mousey + Sunya[z][/b][/glow]<br /></td></tr></table>[/b][/glow]|Guns + Omed<br />VS (BO3)<br />Mousey + Sunya[z]|'
     ;;
     4039)
@@ -515,6 +650,63 @@ warcraft2_online_pre_markdown_fixes() {
     103575)
       sed -e 's|https:// <a href="http://www.youtube" class="bbc_link" target="_blank" rel="noopener noreferrer">www.youtube</a>. com/watch?v=\([^<]*\)<br />|<a href="https://www.youtube.com/watch?v?=\1" class="bbc_link" target="_blank" rel="noopener noreferrer">https://www.youtube.com/watch?v?=\1</a><br />|g' \
           -e 's|This forum screw the links up to Youtube, so need to remove empty space for .com and www<br />||'
+    ;;
+    42291)
+      sed -e 's|<a href="http://wap52\[/url" class="bbc_link" target="_blank" rel="noopener noreferrer">||'
+    ;;
+    30074)
+      sed -e 's|<span class="bbc_u">||' \
+          -e 's|</span>||'
+    ;;
+    57499)
+      # Strips the three nested text-shadow spans (red, pink, purple)
+      # around the plain-text body, leaving the outer bbc_size span
+      # intact. Only the 3 closing </span> tags belonging to the
+      # stripped spans are removed (one per chained command below); a
+      # blanket "s|</span>||g" would also delete the outer bbc_size
+      # span's own closing tag, leaving it unbalanced and unstripped by
+      # the later warcraft2_online_strip_bbc_size pass.
+      sed -e 's|<span style="text-shadow: [a-z]* 1px 1px 1px">||g' \
+          -e 's|</span>||' \
+          -e 's|</span>||' \
+          -e 's|</span>||'
+    ;;
+    65435)
+      sed -e 's|mailto:||'
+    ;;
+    101590)
+      sed -e 's|\[url=http://Garden of War RU.pud||'
+    ;;
+    6185|6188)
+      sed -e 's|<img src="http://\[url=\([^]]*\)\]\1\[/url\]" alt="" class="bbc_img" />|<img src="\1" />|g'
+    ;;
+    83099|8314|220226|49117|33626|51588)
+      sed -e 's|<img src="\([^]]*\)\]\1" alt="" class="bbc_img" />|<img src="\1" />|g'
+    ;;
+    8133)
+      sed -e 's|ready to go!<br /></span>|ready to go!</span><br />|'
+    ;;
+    76988)
+      sed -e 's|should see that.<span class=\"bbc_u\"><br /><br /><br /></span></span>|should see that.</span><br /><br /><br />|'
+    ;;
+    53357|53369)
+      sed -e 's|<span style="text-shadow: [a-z]* 1px 1px 1px">\([^<]*\)</span>|<i>\1</i>|g' \
+          -e 's|<div style="text-align: right;">\(.*\)</div>|\1|'
+    ;;
+    60744|35693|61793|61797|70081|70134|90774)
+      sed -e 's|<div style="text-align: [a-z]*;">\(.*\)</div>|\1|g'
+    ;;
+    90697)
+      sed -e 's|<br /><span class="bbc_u"><br />|<br /><br /><span class="bbc_u">|'
+    ;;
+    81263)
+      sed -e 's|<br /><span class="bbc_u"><br />|<br /><br /><span class="bbc_u">|'
+    ;;
+    90807)
+      sed -e 's|<span class="bbc_u">Everyone who join TORA Tournament tomorow, the 6th June, will be automaticly add to my tournament before everyone else! <br />If we got by, they also gonna be the one choose for those by!<br />They also gonna be able to be watchers before everyone else! <br /></span><br /><strong>-No smurfs allowed<br />-AntiHack Needed</strong>|<span class="bbc_u">Everyone who join TORA Tournament tomorow, the 6th June, will be automaticly add to my tournament before everyone else! </span><br /><span class="bbc_u">If we got by, they also gonna be the one choose for those by!</span><br /><span class="bbc_u">They also gonna be able to be watchers before everyone else! </span><br /><br /><strong>-No smurfs allowed</strong><br /><strong>-AntiHack Needed</strong>|'
+    ;;
+    55522|55523|55524|55534|55557|55559|55893)
+      sed -e 's|<img src="http://\[img\]\([^"]*\)" alt="[^"]*" class="bbc_img" />\[/img\]|<img src="\1" />|g'
     ;;
     56130)
       sed -e 's|<img src=\"http://i.imgur.com/SF264Hu.jpg/img\]<br /><br />\[img\]http://i.imgur.com/RJ4DcAe.jpg\" alt=\"\" class=\"bbc_img\" />|<img src=\"http://i.imgur.com/SF264Hu.jpg\" alt=\"\" class=\"bbc_img\" /><br /><br /><img src=\"http://i.imgur.com/RJ4DcAe.jpg\" alt=\"\" class=\"bbc_img\" />|'
@@ -596,14 +788,40 @@ sys.stdout.write(text)
 # Promotes sentinel-wrapped indented code blocks emitted by per-post
 # overrides into triple-backtick fenced blocks (see
 # warcraft2_online_finalize_sentinel_fences), rewrites GFM autolinks
-# (<URL>) to explicit [URL](URL) form so the validator's "no raw HTML
-# tags" check does not flag them, then ensures bare "---" dividers
-# render as horizontal rules instead of setext H2 underlines (see
-# warcraft2_online_separate_dash_rules).
+# (<URL>) to explicit [URL](URL) form, and GFM email autolinks
+# (<user@host>, emitted by pandoc whenever a bbc_email link's text
+# equals its own address, e.g. <a href="mailto:x" class="bbc_email">x</a>)
+# to explicit [user@host](mailto:user@host) form, so the validator's
+# "no raw HTML tags" check does not flag either. Finally ensures bare
+# "---" dividers render as horizontal rules instead of setext H2
+# underlines (see warcraft2_online_separate_dash_rules).
 warcraft2_online_post_markdown_fixes() {
   warcraft2_online_finalize_sentinel_fences \
     | sed -E 's#<((https?|ftp)://[^>[:space:]]+)>#[\1](\1)#g' \
-    | warcraft2_online_separate_dash_rules
+    | sed -E 's#<([^<>[:space:]]+@[^<>[:space:]]+)>#[\1](mailto:\1)#g' \
+    | warcraft2_online_separate_dash_rules \
+    | warcraft2_online_separate_adjacent_lists
+}
+
+# When the markdown contains two adjacent list-like blocks (paragraphs
+# starting with a list marker like "1." or "+") separated by a single blank
+# line, pandoc's GFM reader treats them as a single continuous list and
+# renumbers the second block. Insert an HTML comment between them to force
+# pandoc to treat them as separate lists, preserving the original numbering.
+warcraft2_online_separate_adjacent_lists() {
+  python3 -c '
+import re, sys
+text = sys.stdin.read()
+# Match a list-like line followed by a blank line and another list-like line.
+# List markers: "1.", "1)", "+", "-", "*".
+# The second line must start with a marker that would otherwise continue/start a list.
+pattern = re.compile(
+    r"^(([0-9]+[.)]|[+\-*]) .*\n)\n(([0-9]+[.)]|[+\-*]) )",
+    re.MULTILINE
+)
+# Insert <!-- --> in the blank line.
+print(pattern.sub(r"\1\n<!-- -->\n\n\3", text), end="")
+'
 }
 
 # Per-post overrides (and warcraft2_online_rewrite_code_blocks) emit code
@@ -900,8 +1118,11 @@ thread_to_json() {
         markdown="$(printf '%s' "$content" \
           | warcraft2_online_pre_markdown_fixes "$post_id" \
           | warcraft2_online_rewrite_youtube_embeds \
+          | warcraft2_online_rewrite_tweet_embeds \
           | warcraft2_online_rewrite_iframes \
+          | warcraft2_online_fix_parenthetical_links \
           | warcraft2_online_collapse_aeva \
+          | warcraft2_online_separate_exclamation_links \
           | warcraft2_online_strip_quote_chrome \
           | warcraft2_online_rewrite_code_blocks \
           | warcraft2_online_unwrap_spoilers \

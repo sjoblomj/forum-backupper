@@ -7,13 +7,30 @@
 # "[Select]" words that the converter has intentionally dropped. The
 # linked "Quote from: NAME" variant is left intact here because the
 # converter turns it into a <p><a>…</a></p> that keeps the link text
-# in the rendered markdown.
+# in the rendered markdown. The "no '<'" character class is widened to
+# also accept <br /> tags in the header text, and a second footer rule
+# handles a truncated "<div class="quotefooter"><div class="botslice_
+# quote"></div>" (missing outer </div>) at the very end of post
+# content, mirroring warcraft2_online_strip_quote_chrome.
+#
+# The "i=TOKEN" rule strips the stray share-link tracking text (see
+# warcraft2_online_rewrite_youtube_embeds in converters/warcraft2-online.sh
+# for the full explanation) that SMF leaves right after a YouTube embed,
+# mirroring the converter dropping the same text when it rewrites the
+# embed to a plain link.
 validator_prepare_html_for_post_default() {
   local post_id="${1:-}"
   sed -E '
-    s#<div class="quoteheader"><div class="topslice_quote">[^<]*</div></div>##g
+    s#<div class="quoteheader"><div class="topslice_quote">([^<]|<br[[:space:]]*/?>)*</div></div>##g
     s#<div class="quotefooter"><div class="botslice_quote">[[:space:]]*</div></div>##g
+    s#<div class="quotefooter"><div class="botslice_quote">[[:space:]]*</div>$##
     s#<div class="codeheader">Code: <a [^>]*>\[Select\]</a></div>##g
+    s#(</iframe></div></div>)i=[A-Za-z0-9_-]{6,20}#\1#g
+    s#!(<a)#! \1#g
+    s#<a href="([^"]*\([^"]*)"[^>]*>([^<]*)</a>\)#<a href="\1)">\2)</a>#g
+    s|<a href="http://\[tweet" class="bbc_link" target="_blank" rel="noopener noreferrer">([0-9]+)\[/tweet\]\]</a>|<a href="https://twitter.com/i/web/status/\1">https://twitter.com/i/web/status/\1</a>|g
+    s|<a href="http://\[tweet" class="bbc_link" target="_blank" rel="noopener noreferrer">([0-9]+)|<a href="https://twitter.com/i/web/status/\1">\1|g
+    s|Invalid Tweet ID\[/url\]||g
   '
 }
 
@@ -29,6 +46,14 @@ validator_prepare_html_for_post() {
     #   validator_prepare_html_for_post_default "$post_id" \
     #   | sed -e 's|old raw-html fragment|expected validation text|g'
     # ;;
+    60)
+      # Mirrors the converter's per-post strip: a YouTube playlist
+      # embed's "list=" ID is truncated by SMF's embed BBCode parsing,
+      # leaving the tail of the ID ("QguZw") as a stray text node
+      # directly after the yt-wrapper div.
+      validator_prepare_html_for_post_default "$post_id" \
+        | sed -e 's|</div></div>QguZw<br />|</div></div><br />|'
+    ;;
     101478)
       # Mirrors the converter's per-post strip: a stray "[/url" BBCode
       # tail was authored inside the href value of a dropbox link, so
@@ -145,6 +170,30 @@ validator_prepare_html_for_post() {
       validator_prepare_html_for_post_default "$post_id" \
         | sed -e 's|5. Controller for the slot|6. Controller for the slot|'
     ;;
+    8866|8949)
+      # Works around a pandoc plain-text rendering quirk: an escaped
+      # underscore in "industrial_complex" that sits immediately after
+      # a link with no separating space is not correctly unescaped by
+      # `pandoc --to=plain`, so it renders as "industrial\_complex"
+      # (with a literal backslash) in the generated markdown's plain
+      # text. Insert the same backslash here so the in-order segment
+      # search finds the literal escaped form.
+      validator_prepare_html_for_post_default "$post_id" \
+        | sed -e 's|industrial_complex|industrial\\_complex|'
+    ;;
+    66715)
+      # Works around the same pandoc plain-text rendering quirk as
+      # 8866/8949: an escaped backtick in "yah`mon" that sits
+      # immediately after a link with no separating space is not
+      # correctly unescaped, so the caption text following each
+      # rewritten video link renders as "yah\`mon" (with a literal
+      # backslash) in the generated markdown's plain text. Insert the
+      # same backslash here, but only for the post-link occurrences
+      # (those following "</div>"); the pre-link occurrences render
+      # without a backslash and must stay untouched.
+      validator_prepare_html_for_post_default "$post_id" \
+        | sed -E 's#(</div>ViRuZ [0-9]+ v yah)`(mon)#\1\\`\2#g'
+    ;;
     103575)
       # Mirrors the converter's per-post rewrite: each YouTube link was
       # authored as "https:// <a href=\"http://www.youtube\">www.youtube</a>. com/watch?v=ID"
@@ -157,9 +206,59 @@ validator_prepare_html_for_post() {
         | sed -e 's|https:// <a href="http://www.youtube" class="bbc_link" target="_blank" rel="noopener noreferrer">www.youtube</a>. com/watch?v=\([^<]*\)<br />|<a href="https://www.youtube.com/watch?v?=\1" class="bbc_link" target="_blank" rel="noopener noreferrer">https://www.youtube.com/watch?v?=\1</a><br />|g' \
             -e 's|This forum screw the links up to Youtube, so need to remove empty space for .com and www<br />||'
     ;;
+    42291)
+      # Mirrors the converter's per-post strip: a stray "[/url" BBCode
+      # tail was authored inside the href value, so the URL collector
+      # would otherwise extract the malformed 'http://wap52[/url' href.
+      validator_prepare_html_for_post_default "$post_id" \
+        | sed -e 's|<a href="http://wap52\[/url" class="bbc_link" target="_blank" rel="noopener noreferrer">||'
+    ;;
+    65435)
+      # Mirrors the converter's per-post strip: SMF misclassified a
+      # plain forum URL as an email address ("bbc_email"), giving it a
+      # "mailto:" href prefix. The converter drops the bogus prefix so
+      # the link renders as a normal URL; mirror that here so the URL
+      # collector extracts the same href the generated markdown
+      # actually contains.
+      validator_prepare_html_for_post_default "$post_id" \
+        | sed -e 's|mailto:||'
+    ;;
+    6185|6188)
+      # Mirrors the converter's per-post rewrite: an <img> src contains
+      # a "[url=URL]URL[/url]" BBCode blob so the URL collector would
+      # otherwise extract the whole blob as the image URL.
+      validator_prepare_html_for_post_default "$post_id" \
+        | sed -e 's|<img src="http://\[url=\([^]]*\)\]\1\[/url\]" alt="" class="bbc_img" />|<img src="\1" />|g'
+    ;;
+    20226|49117|33626|51588)
+      # Mirrors the converter's per-post rewrite: an <img> src contains
+      # "URL]URL" (URL duplicated with a ']' separator) so the URL
+      # collector would otherwise extract the doubled form.
+      validator_prepare_html_for_post_default "$post_id" \
+        | sed -e 's|<img src="\([^]]*\)\]\1" alt="" class="bbc_img" />|<img src="\1" />|g'
+    ;;
+    83099|83142)
+      # Mirrors the converter's per-post rewrite: the xcJPeQo.jpg <img>
+      # src contains the URL twice (separated by ']') so the URL
+      # collector would otherwise extract the doubled form.
+      validator_prepare_html_for_post_default "$post_id" \
+        | sed -e 's|<img src="http://i.imgur.com/xcJPeQo.jpg\]http://i.imgur.com/xcJPeQo.jpg" alt="" class="bbc_img" />|<img src="http://i.imgur.com/xcJPeQo.jpg" />|g'
+    ;;
+    55522|55523|55524|55534|55557|55559|55893)
+      # Mirrors the converter's per-post rewrite: each <img> carries a
+      # "[img]http://" prefix inside src and a trailing "[/img]" text
+      # after the tag, so the URL collector would otherwise extract the
+      # malformed "http://[img]http://..." src value.
+      validator_prepare_html_for_post_default "$post_id" \
+        | sed -e 's|<img src="http://\[img\]\([^"]*\)" alt="[^"]*" class="bbc_img" />\[/img\]|<img src="\1" />|g'
+    ;;
     67144)
       validator_prepare_html_for_post_default "$post_id" \
         | sed -e 's|\[/color\]\[/font\]||g'
+    ;;
+    101590)
+      validator_prepare_html_for_post_default "$post_id" \
+        | sed -e 's|\[url=http://Garden of War RU.pud||g'
     ;;
     38710|103194)
       # Plain-text "+ word" runs in the source (e.g. "+ yeah the bnet
