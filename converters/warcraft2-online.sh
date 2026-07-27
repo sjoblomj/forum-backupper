@@ -962,24 +962,33 @@ thread_to_json() {
     }
 
     # ── Content: <div class="inner" id="msg_NNN">CONTENT</div> ────
-    # Almost every SMF post has its body on a single physical line, so
-    # try a greedy single-line match first. A handful of posts (e.g.
-    # 45695) carry a literal newline inside the body between two block
-    # children; for those, fall back to a multi-line accumulation that
-    # tracks <div>/</div> depth so nested divs inside the body do not
-    # prematurely end the capture (same shape as the in_attach_footer
-    # loop above).
-    post_id != "" && content == "" && !in_content {
-      pat = "<div class=\"inner\" id=\"msg_" post_id "\">(.*)</div>"
-      if (match($0, pat, m)) {
-        content = m[1]
-      } else if (index($0, "<div class=\"inner\" id=\"msg_" post_id "\">")) {
-        in_content = 1
-        line = $0
-        sub(/^.*<div class="inner" id="msg_[0-9]+">/, "", line)
-        tmp = line; opens  = gsub(/<div[[:space:]>]/, "&", tmp)
-        tmp = line; closes = gsub(/<\/div>/,          "&", tmp)
-        content_depth = 1 + opens - closes
+    # Almost every SMF post has its body on a single physical line. A
+    # handful of posts (e.g. 45695) carry a literal newline inside the
+    # body between two block children, and a few others (e.g. 13450,
+    # 35693, 40526) contain a <div> inside the body whose matching
+    # </div> is *not* on this same physical line even though later
+    # </div> tags (closing unrelated, already-balanced nested divs) do
+    # appear on it. A naive greedy single-line regex match
+    # (`<div ...id="msg_NNN">(.*)</div>`) would silently match up to
+    # the *last* </div> on the line regardless of whether the capture
+    # is actually balanced, truncating the post body right before its
+    # real closing tag (which lives on a later physical line). Always
+    # track <div>/</div> depth instead, only closing out the capture
+    # once depth returns to 0, falling back to multi-line accumulation
+    # (same shape as the in_attach_footer loop above) when the body
+    # is not fully closed on the starting line.
+    post_id != "" && content == "" && !in_content && index($0, "<div class=\"inner\" id=\"msg_" post_id "\">") {
+      in_content = 1
+      line = $0
+      sub(/^.*<div class="inner" id="msg_[0-9]+">/, "", line)
+      tmp = line; opens  = gsub(/<div[[:space:]>]/, "&", tmp)
+      tmp = line; closes = gsub(/<\/div>/,          "&", tmp)
+      content_depth = 1 + opens - closes
+      if (content_depth <= 0) {
+        sub(/<\/div>[^<]*$/, "", line)
+        content = line
+        in_content = 0
+      } else {
         content_buf = line
         next
       }
