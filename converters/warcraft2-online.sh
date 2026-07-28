@@ -617,13 +617,65 @@ warcraft2_online_pre_markdown_fixes() {
     38710|103194)
       sed -e 's|<br />+ |<br />+|g'
     ;;
+    26867)
+      sed -e 's|through.<br /><br />|through.</stong><br /><br /><strong>|'
+    ;;
+    13586|13587)
+      sed -e 's|<strong><strong>|<strong>|' \
+          -e 's|</strong></strong>|</strong>|'
+    ;;
+    93394)
+      sed -e 's|<span style="font-size: 18pt;" class="bbc_size"><strong>any fashion</strong></span>|<em>any fashion</em>|' \
+          -e 's|</span></span></span>.<br /></strong><br />|.</span></span></span></strong><br /><br />|'
+    ;;
+    93263)
+      sed -e 's|<strong><br />3. <strong>|<br />3. <strong>|' \
+          -e 's|</strong></span>|</span>|'
+    ;;
+    33126)
+      sed -e 's|<br /></strong><br />|<br /><br /></strong>|' \
+          -e 's|<strong>And finally|And finally|' \
+          -e 's|</strong></strong>|</strong>|'
+    ;;
+    11440)
+      sed -e 's|</a><strong>|</a>|' \
+          -e 's|</a></strong>|</a>|'
+    ;;
+    10841)
+      sed -e 's|N<em>ght|N&gt;i&lt;ght|g'
+    ;;
+    27082)
+      sed -e 's|<strong><strong>\([^<]*\)</strong></strong>|<strong>\1</strong>|g' \
+          -e 's|<em><em>\([^<]*\)</em></em>|<em>\1</em>|g'
+    ;;
+    12207)
+      sed -e 's|</a><br /><br /><strong><span|</a></strong><br /><br /><strong><span|' \
+          -e 's|</a><br /><br /></span></strong></strong></span><div align="center"><strong>|</a></span></strong><br /><br /><div align="center">|' \
+          -e 's|<br /><br /></strong></div></div>|</div></div><br /><br />|'
+    ;;
+    60254)
+      sed -e 's|<br /><br /><span class="bbc_u"><strong><br />|<br /><br /><br /><span class="bbc_u"><strong>|'
+    ;;
+    61121)
+      sed -e 's|<em><strong>WOMAN</strong></em>|<strong>WOMAN</strong>|g'
+    ;;
+    90051)
+      sed -e 's|<strong><strong>\([^<]*\)</strong></strong>|<strong>\</strong>|'
+    ;;
+    80207|80214)
+      sed -e 's|<span class="bbc_u"><em><em><strong>\([^>]*\)</strong></em></em></span>|<em><strong>\1</strong></em>|'
+    ;;
+    48047)
+      sed -e 's|<em>This <strong>could</strong> \*theoretically\*|This <strong>could</strong> <em>theoretically</em>|' \
+          -e 's|joining player.</em>|joining player.|'
+    ;;
     75598)
       sed -e 's|ROUND 2|ROUND 2</strong></span>|' \
           -e 's|<span style="text-shadow: red 1px 1px 1px"><strong></strong></span></strong></span>||' \
           -e 's|<table class="bbc_table"><tr><td>Guns + Omed<br />VS (BO3)<br />Mousey + Sunya[z][/b][/glow]<br /></td></tr></table>[/b][/glow]|Guns + Omed<br />VS (BO3)<br />Mousey + Sunya[z]|'
     ;;
     4039)
-      sed -e 's|<div style="margin-top: 15px;"><iframe width="560" height="315" src="https://www.youtube.com/embed/$2" frameborder="0" allowfullscreen></iframe></div><table class="bbc_table"><tr><td>Viruz &amp; StarTale vs. Braviet &amp; Knitterhemd | NWTR | Warcraft 2 Festival VI Tournament[/url]</td></tr></table><div style="margin-top: 15px;"><iframe width="560" height="315" src="https://www.youtube.com/embed/$2" frameborder="0" allowfullscreen></iframe></div><br /><a href="" target="_blank" class="aeva_link bbc_link new_win">Viruz &amp; StarTale vs. Braviet &amp; Knitterhemd | Warcraft 2 Festival VI Tournament | Artic Circle</a>|<a href="https://www.youtube.com/embed/$2">Viruz &amp; StarTale vs. Braviet &amp; Knitterhemd | NWTR | Warcraft 2 Festival VI Tournament</a><br /><br /><a href="https://www.youtube.com/embed/$2">Viruz &amp; StarTale vs. Braviet &amp; Knitterhemd | Warcraft 2 Festival VI Tournament | Artic Circle</a>|'
+      sed -e 's@<div style="margin-top: 15px;"><iframe width="560" height="315" src="https://www.youtube.com/embed/$2" frameborder="0" allowfullscreen></iframe></div><table class="bbc_table"><tr><td>Viruz &amp; StarTale vs. Braviet &amp; Knitterhemd | NWTR | Warcraft 2 Festival VI Tournament[/url]</td></tr></table><div style="margin-top: 15px;"><iframe width="560" height="315" src="https://www.youtube.com/embed/$2" frameborder="0" allowfullscreen></iframe></div><br /><a href="" target="_blank" class="aeva_link bbc_link new_win">Viruz &amp; StarTale vs. Braviet &amp; Knitterhemd | Warcraft 2 Festival VI Tournament | Artic Circle</a>@<a href="https://www.youtube.com/embed/$2">Viruz &amp; StarTale vs. Braviet &amp; Knitterhemd | NWTR | Warcraft 2 Festival VI Tournament</a><br /><br /><a href="https://www.youtube.com/embed/$2">Viruz &amp; StarTale vs. Braviet &amp; Knitterhemd | Warcraft 2 Festival VI Tournament | Artic Circle</a>@'
     ;;
     83232)
       sed -e 's|<a href=\"http://ladder.war2.ru/record.php?player1=\" class=\"bbc_link\" target=\"_blank\" rel=\"noopener noreferrer\">http://ladder.war2.ru/record.php?player1=</a><table class=\"bbc_table\"><tr><td>ViRuZ&amp;player2=LoNe</td></tr></table><br /><br />add [ TD ] before viruz name, the forum code wont allow the link to be posted correctly|<a href="https://ladder.war2.ru/record.php?player1=[TD]ViRuZ&player2=LoNe">https://ladder.war2.ru/record.php?player1=[TD]ViRuZ&player2=LoNe</a>|'
