@@ -620,9 +620,22 @@ warcraft2_online_pre_markdown_fixes() {
     26867)
       sed -e 's|through.<br /><br />|through.</stong><br /><br /><strong>|'
     ;;
-    13586|13587)
+    13586|13587|101134)
       sed -e 's|<strong><strong>|<strong>|' \
           -e 's|</strong></strong>|</strong>|'
+    ;;
+    93137)
+      sed -e 's|\[/b</span>\]|</strong></span>|g' \
+          -e 's|\[<span style="color: red;" class="bbc_color">b\]|<span style="color: red;" class="bbc_color"><strong>|' \
+          -e 's|</strong>\[/color\]|</strong>|'
+    ;;
+    71537)
+      sed -e 's|<strong><span class="bbc_u">|<em>|' \
+          -e 's|</span></strong>|</em>|'
+    ;;
+    90455)
+      sed -e 's|<em><br /><em>|<br /><em>|' \
+          -e 's|</em></em>|</em>|'
     ;;
     93394)
       sed -e 's|<span style="font-size: 18pt;" class="bbc_size"><strong>any fashion</strong></span>|<em>any fashion</em>|' \
