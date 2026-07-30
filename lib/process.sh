@@ -16,10 +16,15 @@ convert_page_dir() {
   thread_name="$(basename "$thread_dir")"
   thread_id="${thread_name%% -*}"
   json_file="$page_dir/page.json"
-  fetched_at="$(sync_meta_get_fetched_at "$(get_metadata_path "$page_dir")")"
+  metadata_path="$(get_metadata_path "$page_dir")"
+  fetched_at="$(sync_meta_get_fetched_at "$metadata_path")"
 
   printf 'Converting %s\n' "$page_file"
-  thread_to_json "$(cat "$page_file")" "$thread_id" "$fetched_at" > "$json_file"
+  warn_file="$(mktemp)"
+  thread_to_json "$(cat "$page_file")" "$thread_id" "$fetched_at" > "$json_file" 2>"$warn_file"
+  [ -s "$warn_file" ] && cat "$warn_file" >&2
+  sync_meta_set_warnings "$metadata_path" "$(cat "$warn_file")"
+  rm -f "$warn_file"
   worklist_add_page_dir "$page_dir"
 }
 
@@ -45,25 +50,30 @@ convert_pages_from_json_target() {
 # skips topics that produce no parseable posts. Adapter run_convert_mode
 # overrides call this and return immediately afterwards.
 convert_topics_from_json_target() {
-  local _jt_path _jt_dir _jt_out _jt_tmp _jt_count
+  local _jt_path _jt_dir _jt_out _jt_tmp _jt_warn _jt_count
   while IFS= read -r _jt_path; do
     [ -n "$_jt_path" ] || continue
     _jt_dir="$(dirname "$_jt_path")"
     [ -d "$_jt_dir" ] || { echo "Directory not found: $_jt_dir" >&2; continue; }
     _jt_out="${_jt_dir}/page.json"
     _jt_tmp="${_jt_out}.tmp.$$"
+    _jt_warn="$(mktemp)"
     printf 'Converting %s\n' "$(basename "$_jt_dir")"
-    if ! topic_to_json "$_jt_dir" > "$_jt_tmp"; then
-      rm -f "$_jt_tmp"
+    if ! topic_to_json "$_jt_dir" > "$_jt_tmp" 2>"$_jt_warn"; then
+      [ -s "$_jt_warn" ] && cat "$_jt_warn" >&2
+      rm -f "$_jt_tmp" "$_jt_warn"
       continue
     fi
+    [ -s "$_jt_warn" ] && cat "$_jt_warn" >&2
     _jt_count="$(jq '.posts | length' "$_jt_tmp" 2>/dev/null || echo 0)"
     if [ "$_jt_count" -eq 0 ]; then
       printf '  skipping topic: no parseable posts\n'
-      rm -f "$_jt_tmp"
+      rm -f "$_jt_tmp" "$_jt_warn"
       continue
     fi
     mv "$_jt_tmp" "$_jt_out"
+    sync_meta_set_warnings "$(get_metadata_path "$_jt_dir")" "$(cat "$_jt_warn")"
+    rm -f "$_jt_warn"
     worklist_add_page_dir "$_jt_dir"
   done < <(jq -r '.[].file' "$TARGET_JSON" | sort -u)
 }

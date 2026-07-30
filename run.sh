@@ -110,6 +110,7 @@ case "$MODE" in
       source "./validators/html_to_markdown.sh"
       [ -f "./validators/$ADAPTER.sh" ] && source "./validators/$ADAPTER.sh"
       source "./lib/assets.sh"
+      source "./lib/sync_meta.sh"
       source "./lib/markup.sh"
       source "./converters/$ADAPTER.sh"
 
@@ -172,6 +173,7 @@ case "$MODE" in
   ;;
   validate)
     source "./lib/common.sh"
+    source "./lib/sync_meta.sh"
     source "./validators/html_to_markdown.sh"
     [ -f "./validators/$ADAPTER.sh" ] && source "./validators/$ADAPTER.sh"
     if [ -n "$TARGET_JSON" ]; then

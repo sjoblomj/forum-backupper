@@ -9,10 +9,21 @@
 #   thread: { "last_page": <int>,
 #             "adapter": <opaque, optional> }
 #
-#   page:   { "fetched_at": "<ISO 8601 local time>" }
+#   page:   { "fetched_at": "<ISO 8601 local time>",
+#             "warnings": { "<post id>": ["<message>", ...], ... } }
 #
 # The "adapter" key is reserved for future adapter-owned state; the
 # library never inspects it.
+#
+# The "warnings" key is populated by the converter step from anything
+# the adapter's thread_to_json wrote to stderr while converting the
+# page (e.g. ambiguous markup normalizations from lib/markup.sh), keyed
+# by the post id each warning line is prefixed with ("post <id>: ...";
+# lines without that prefix are grouped under the key "unknown"). It is
+# read back by the validator so those warnings stay visible on later
+# validate-only runs without needing to reconvert. The key is present
+# only when there is at least one warning, and a post id is only present
+# when it has at least one warning.
 #
 # The API is stateless: every call reads the file, mutates with jq,
 # and writes atomically. Callers pass the .metadata path explicitly.
@@ -76,5 +87,37 @@ sync_meta_set_fetched_at() {
   file="$1"; value="$2"
   _sync_meta_read "$file" \
     | jq --arg v "$value" '.fetched_at = $v' \
+    | _sync_meta_write "$file"
+}
+
+# Returns the stored warnings as a compact JSON object mapping post id ->
+# array of warning messages (possibly {}).
+sync_meta_get_warnings() {
+  _sync_meta_read "$1" | jq -c '.warnings // {}'
+}
+
+# Sets the warnings map from newline-separated text in $2 (one warning
+# per line, of the form "post <id>: <message>"; lines without that
+# prefix are grouped under the key "unknown"; blank lines are dropped).
+# When $2 is empty, the "warnings" key is removed instead of being set
+# to an empty object.
+sync_meta_set_warnings() {
+  file="$1"; content="$2"
+  warnings_json='{}'
+  [ -n "$content" ] && warnings_json="$(printf '%s\n' "$content" | jq -R -s '
+    split("\n")
+    | map(select(length > 0))
+    | map(
+        if test("^post [0-9]+: ") then
+          capture("^post (?<pid>[0-9]+): (?<msg>.*)$")
+        else
+          {pid: "unknown", msg: .}
+        end
+      )
+    | reduce .[] as $item ({}; .[$item.pid] = ((.[$item.pid] // []) + [$item.msg]))
+  ')"
+  _sync_meta_read "$file" \
+    | jq --argjson w "$warnings_json" \
+        'if ($w | length) > 0 then .warnings = $w else del(.warnings) end' \
     | _sync_meta_write "$file"
 }

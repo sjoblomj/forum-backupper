@@ -238,11 +238,30 @@ warn_bracketed_urls_in_page_json() {
   ' "$json_file" >&2
 }
 
+# Emits a stderr WARNING line for every entry in the "warnings" map of
+# the page directory's .metadata file (if any), keyed by post id. These
+# are recorded by the converter (convert_page_dir in lib/process.sh)
+# from whatever the adapter's thread_to_json wrote to stderr at
+# conversion time (e.g. ambiguous markup normalizations from
+# lib/markup.sh), so they stay visible here even on a validate-only run
+# that does not reconvert. Non-fatal: validate_page_json_file's
+# pass/fail outcome is unaffected.
+warn_stored_conversion_warnings() {
+  local json_file="$1" page_dir metadata_path
+  page_dir="$(dirname "$json_file")"
+  metadata_path="$(get_metadata_path "$page_dir")"
+  [ -f "$metadata_path" ] || return 0
+  sync_meta_get_warnings "$metadata_path" | jq -r --arg f "$json_file" '
+    to_entries[] | .key as $pid | .value[] | "\($f) post \($pid): \(.)"
+  ' >&2
+}
+
 validate_page_json_file() {
   local json_file="$1"
   local rows_file post_count failed post_id orig markdown _hf _mf
 
   warn_bracketed_urls_in_page_json "$json_file"
+  warn_stored_conversion_warnings "$json_file"
 
   rows_file="$(mktemp)"
   if ! jq -c '.posts[] | select(.post.missing != true) | {post_id: .post.id, orig: .content.orig, markdown: .content.markdown}' "$json_file" > "$rows_file"; then

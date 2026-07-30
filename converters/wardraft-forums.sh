@@ -269,8 +269,12 @@ run_convert_mode() {
     esac
 
     out="${topic_dir%/}/page.json"
+    warn_file="$(mktemp)"
     printf 'Converting topic %s\n' "$tid"
-    topic_to_json "${topic_dir%/}" > "$out"
+    topic_to_json "${topic_dir%/}" > "$out" 2>"$warn_file"
+    [ -s "$warn_file" ] && cat "$warn_file" >&2
+    sync_meta_set_warnings "$(get_metadata_path "${topic_dir%/}")" "$(cat "$warn_file")"
+    rm -f "$warn_file"
     worklist_add_page_dir "${topic_dir%/}"
   done
 }
