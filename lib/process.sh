@@ -44,38 +44,93 @@ convert_pages_from_json_target() {
   done < <(jq -r '.[].file' "$TARGET_JSON" | sort -u)
 }
 
+# Convert one topic directory to page.json via the adapter's topic_to_json
+# and queue it for the later validate/assets phases. $1 is the topic dir
+# (a trailing slash is allowed), $2 the label shown in the progress line.
+# Anything topic_to_json writes to stderr is echoed through and stored as
+# the topic's .metadata warnings. The conversion goes via a temp file, so
+# a topic_to_json failure or a topic with no parseable posts (e.g. a
+# Wayback error page) leaves an existing page.json untouched rather than
+# replacing it with a broken or empty one. Returns non-zero when the topic
+# was skipped for either of those reasons.
+convert_topic_dir() {
+  local topic_dir="${1%/}"
+  local label="$2"
+  local out tmp warn_file count
+
+  out="$topic_dir/page.json"
+  tmp="$out.tmp.$$"
+  warn_file="$(mktemp)"
+
+  printf 'Converting %s\n' "$label"
+  if ! topic_to_json "$topic_dir" > "$tmp" 2>"$warn_file"; then
+    [ -s "$warn_file" ] && cat "$warn_file" >&2
+    rm -f "$tmp" "$warn_file"
+    return 1
+  fi
+  [ -s "$warn_file" ] && cat "$warn_file" >&2
+
+  count="$(jq '.posts | length' "$tmp" 2>/dev/null || echo 0)"
+  if [ "$count" -eq 0 ]; then
+    printf '  skipping topic: no parseable posts\n'
+    rm -f "$tmp" "$warn_file"
+    return 1
+  fi
+
+  mv "$tmp" "$out"
+  sync_meta_set_warnings "$(get_metadata_path "$topic_dir")" "$(cat "$warn_file")"
+  rm -f "$warn_file"
+  worklist_add_page_dir "$topic_dir"
+}
+
 # Shared JSON-report-target handler for adapters that use topic_to_json
-# rather than thread_to_json. Reads unique page.json paths from TARGET_JSON,
-# converts each containing directory via the adapter's topic_to_json, and
-# skips topics that produce no parseable posts. Adapter run_convert_mode
+# rather than thread_to_json. Reads unique page.json paths from TARGET_JSON
+# and converts each containing directory. Adapter run_convert_mode
 # overrides call this and return immediately afterwards.
 convert_topics_from_json_target() {
-  local _jt_path _jt_dir _jt_out _jt_tmp _jt_warn _jt_count
+  local _jt_path _jt_dir
   while IFS= read -r _jt_path; do
     [ -n "$_jt_path" ] || continue
     _jt_dir="$(dirname "$_jt_path")"
     [ -d "$_jt_dir" ] || { echo "Directory not found: $_jt_dir" >&2; continue; }
-    _jt_out="${_jt_dir}/page.json"
-    _jt_tmp="${_jt_out}.tmp.$$"
-    _jt_warn="$(mktemp)"
-    printf 'Converting %s\n' "$(basename "$_jt_dir")"
-    if ! topic_to_json "$_jt_dir" > "$_jt_tmp" 2>"$_jt_warn"; then
-      [ -s "$_jt_warn" ] && cat "$_jt_warn" >&2
-      rm -f "$_jt_tmp" "$_jt_warn"
-      continue
-    fi
-    [ -s "$_jt_warn" ] && cat "$_jt_warn" >&2
-    _jt_count="$(jq '.posts | length' "$_jt_tmp" 2>/dev/null || echo 0)"
-    if [ "$_jt_count" -eq 0 ]; then
-      printf '  skipping topic: no parseable posts\n'
-      rm -f "$_jt_tmp" "$_jt_warn"
-      continue
-    fi
-    mv "$_jt_tmp" "$_jt_out"
-    sync_meta_set_warnings "$(get_metadata_path "$_jt_dir")" "$(cat "$_jt_warn")"
-    rm -f "$_jt_warn"
-    worklist_add_page_dir "$_jt_dir"
+    convert_topic_dir "$_jt_dir" "$(basename "$_jt_dir")" || continue
   done < <(jq -r '.[].file' "$TARGET_JSON" | sort -u)
+}
+
+# Shared run_convert_mode body for topic_to_json adapters whose topic dirs
+# all sit directly under a single board dir, named after the first entry
+# in BOARDS. Adapters with that layout delegate their run_convert_mode
+# override here; those that spread topics over several board dirs (see
+# converters/broodwarai.sh) walk the tree themselves and call
+# convert_topic_dir directly.
+run_convert_mode_single_board_topics() {
+  local board_id board_name board_dir topic_dir name tid
+
+  : "${OUTPUT_DIR:?OUTPUT_DIR is required}"
+  [ -d "$OUTPUT_DIR" ] || { echo "Output dir not found: $OUTPUT_DIR" >&2; exit 1; }
+
+  # JSON report target: convert only the topic dirs listed in the report.
+  if [ -n "${TARGET_JSON:-}" ]; then
+    convert_topics_from_json_target
+    return
+  fi
+
+  : "${BOARDS:?BOARDS is required}"
+  board_id="$(echo "$BOARDS" | awk '{print $1}')"
+  board_name="$(get_board_name "$board_id" | sanitize_filepath)"
+  board_dir="$OUTPUT_DIR/${board_id} - ${board_name}"
+  [ -d "$board_dir" ] || { echo "Board dir not found: $board_dir" >&2; exit 1; }
+
+  for topic_dir in "$board_dir"/*/; do
+    [ -d "$topic_dir" ] || continue
+    name="$(basename "$topic_dir")"
+    tid="${name%% - *}"
+    case "$tid" in
+      ""|*[!0-9]*) continue ;;
+    esac
+
+    convert_topic_dir "$topic_dir" "topic $tid" || continue
+  done
 }
 
 run_convert_mode() {

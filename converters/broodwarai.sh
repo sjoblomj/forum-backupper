@@ -1178,26 +1178,7 @@ run_convert_mode() {
         ""|*[!0-9]*) continue ;;
       esac
 
-      out="${topic_dir%/}/page.json"
-      tmp="${out}.tmp.$$"
-      warn_file="$(mktemp)"
-      printf 'Converting %s/%s\n' "$bname" "$name"
-      if ! topic_to_json "${topic_dir%/}" > "$tmp" 2>"$warn_file"; then
-        [ -s "$warn_file" ] && cat "$warn_file" >&2
-        rm -f "$tmp" "$warn_file"
-        continue
-      fi
-      [ -s "$warn_file" ] && cat "$warn_file" >&2
-      count="$(jq '.posts | length' "$tmp" 2>/dev/null || echo 0)"
-      if [ "$count" -eq 0 ]; then
-        printf '  skipping topic %s: no parseable posts\n' "$tid"
-        rm -f "$tmp" "$warn_file"
-        continue
-      fi
-      mv "$tmp" "$out"
-      sync_meta_set_warnings "$(get_metadata_path "${topic_dir%/}")" "$(cat "$warn_file")"
-      rm -f "$warn_file"
-      worklist_add_page_dir "${topic_dir%/}"
+      convert_topic_dir "$topic_dir" "$bname/$name" || continue
     done
   done
 }

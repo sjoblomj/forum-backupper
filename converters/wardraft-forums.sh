@@ -243,38 +243,8 @@ PY
 }
 
 # Override the lib's page.html-centric run_convert_mode for the wardraft
-# layout: walk topic dirs and emit one page.json per topic.
+# layout: every topic dir sits directly under the single board dir, which
+# is exactly what the shared walker handles.
 run_convert_mode() {
-  : "${OUTPUT_DIR:?OUTPUT_DIR is required}"
-  [ -d "$OUTPUT_DIR" ] || { echo "Output dir not found: $OUTPUT_DIR" >&2; exit 1; }
-
-  # JSON report target: convert only the topic dirs listed in the report.
-  if [ -n "${TARGET_JSON:-}" ]; then
-    convert_topics_from_json_target
-    return
-  fi
-
-  : "${BOARDS:?BOARDS is required}"
-  board_id="$(echo "$BOARDS" | awk '{print $1}')"
-  board_name="$(get_board_name "$board_id" | sanitize_filepath)"
-  board_dir="$OUTPUT_DIR/${board_id} - ${board_name}"
-  [ -d "$board_dir" ] || { echo "Board dir not found: $board_dir" >&2; exit 1; }
-
-  for topic_dir in "$board_dir"/*/; do
-    [ -d "$topic_dir" ] || continue
-    name="$(basename "$topic_dir")"
-    tid="${name%% - *}"
-    case "$tid" in
-      ""|*[!0-9]*) continue ;;
-    esac
-
-    out="${topic_dir%/}/page.json"
-    warn_file="$(mktemp)"
-    printf 'Converting topic %s\n' "$tid"
-    topic_to_json "${topic_dir%/}" > "$out" 2>"$warn_file"
-    [ -s "$warn_file" ] && cat "$warn_file" >&2
-    sync_meta_set_warnings "$(get_metadata_path "${topic_dir%/}")" "$(cat "$warn_file")"
-    rm -f "$warn_file"
-    worklist_add_page_dir "${topic_dir%/}"
-  done
+  run_convert_mode_single_board_topics
 }
