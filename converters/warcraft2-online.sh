@@ -618,16 +618,38 @@ warcraft2_online_pre_markdown_fixes() {
       sed -e 's|<br />+ |<br />+|g'
     ;;
     26867)
-      sed -e 's|through.<br /><br />|through.</stong><br /><br /><strong>|'
+      # Two independent source-HTML issues in this post:
+      #  - A <strong> spanning the Jeff Berman quote crosses a <br /><br />
+      #    paragraph break; split it into two separate <strong> pairs (one
+      #    per paragraph) so pandoc does not leave an unclosed tag.
+      #  - A second, unrelated <strong> ("However, hourly workers...")
+      #    directly contains another <strong> ("Tom Stanton...") nested
+      #    inside it. Since the inner text is already bold via the outer
+      #    wrapper, unwrap the inner <strong> pair instead of keeping the
+      #    same-tag nesting.
+      sed -e 's|through.<br /><br />|through.</strong><br /><br /><strong>|' \
+          -e 's|<strong>Tom Stanton, chief executive of Huntsville, Ala.-based Adtran Inc., says he wants his employees to view their roles as more than mere jobs, and go the extra mile when the telecommunications company needs them. </strong>|Tom Stanton, chief executive of Huntsville, Ala.-based Adtran Inc., says he wants his employees to view their roles as more than mere jobs, and go the extra mile when the telecommunications company needs them. |'
     ;;
     13586|13587|101134)
       sed -e 's|<strong><strong>|<strong>|' \
           -e 's|</strong></strong>|</strong>|'
     ;;
     93137)
+      # Two malformed [b]/[/b] BBCode tags got interleaved with a
+      # surrounding [color=red] span's own tags:
+      #  - "[/b</span>]" is a [/b] closer whose "]" ended up on the far
+      #    side of the color span's closing "</span>", so it is rewritten
+      #    to close both the <strong> and the <span> in the correct order.
+      #  - "[<span ...>b]" is a [b] opener whose "[" ended up on the near
+      #    side of the color span's opening tag, so it is rewritten to
+      #    open both in the correct order.
+      #  - The matching close for that second <strong> is itself
+      #    crossed with its enclosing color span's close ("</span></strong>"
+      #    instead of "</strong></span>", with a stray "[/color]" BBCode
+      #    tag glued on); uncross and drop the stray tag in one step.
       sed -e 's|\[/b</span>\]|</strong></span>|g' \
           -e 's|\[<span style="color: red;" class="bbc_color">b\]|<span style="color: red;" class="bbc_color"><strong>|' \
-          -e 's|</strong>\[/color\]|</strong>|'
+          -e 's|</span></strong>\[/color\]|</strong></span>|'
     ;;
     71537)
       sed -e 's|<strong><span class="bbc_u">|<em>|' \
@@ -655,7 +677,14 @@ warcraft2_online_pre_markdown_fixes() {
           -e 's|</a></strong>|</a>|'
     ;;
     10841)
-      sed -e 's|N<em>ght|N&gt;i&lt;ght|g'
+      # The author's forum name was literally typed as "N>i<ght" (using
+      # angle brackets stylistically). SMF left the ">"/"<" unescaped, so
+      # the backup HTML shows a literal, unclosed "<em>" tag in the
+      # middle of "N...ght". Escape the "&" in the replacement (sed
+      # treats a bare "&" as "insert the whole match") so the result is
+      # the literal entity text "N&gt;i&lt;ght", not a mangled
+      # self-referential substitution.
+      sed -e 's|N<em>ght|N\&gt;i\&lt;ght|g'
     ;;
     27082)
       sed -e 's|<strong><strong>\([^<]*\)</strong></strong>|<strong>\1</strong>|g' \

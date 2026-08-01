@@ -270,6 +270,20 @@ validator_prepare_html_for_post() {
       validator_prepare_html_for_post_default "$post_id" \
         | sed -e 's|<br />+ |<br />+|g'
     ;;
+    93137)
+      # Mirrors the converter's per-post rewrite (see the matching case
+      # in converters/warcraft2-online.sh for the full explanation): two
+      # malformed [b]/[/b] BBCode tags were interleaved with a
+      # surrounding [color=red] span's own tags, crossing tag
+      # boundaries. Applying the same uncrossing here keeps the raw-HTML
+      # text segments consistent with what the converter actually
+      # emits, instead of leaving the "[/b", "b]" and "[/color]" BBCode
+      # debris in place as if they were still present in the markdown.
+      validator_prepare_html_for_post_default "$post_id" \
+        | sed -e 's|\[/b</span>\]|</strong></span>|g' \
+              -e 's|\[<span style="color: red;" class="bbc_color">b\]|<span style="color: red;" class="bbc_color"><strong>|' \
+              -e 's|</span></strong>\[/color\]|</strong></span>|'
+    ;;
     *)
       validator_prepare_html_for_post_default "$post_id"
     ;;
