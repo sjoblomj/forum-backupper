@@ -307,14 +307,19 @@ sys.stdout.write(unwrap(text))
 '
 }
 
-# Unwraps <div align="..."> ... </div> wrappers, preserving inner
-# content. GFM has no equivalent of the deprecated align attribute, so
+# Unwraps <div align="..."> ... </div> and <div style="text-align: ...;">
+# ... </div> wrappers, preserving inner content. GFM has no equivalent of
+# the deprecated align attribute or of inline text-align styling, so
 # pandoc otherwise leaves the whole div as raw HTML in its output. The
 # unwrap runs after strip_quote_chrome / unwrap_spoilers so align-divs
 # nested inside a <blockquote> quote body are handled the same way as
 # top-level ones. Uses div-depth tracking rather than a plain regex so
 # the matching </div> is removed even when the inner content contains
-# further (unrelated) <div> elements.
+# further (unrelated) <div> elements — notably the quotefooter/
+# botslice_quote chrome divs that can follow a text-align div inside the
+# same quote body. A naive greedy regex (as previously used in several
+# per-post pre_markdown_fixes cases) would span past those divs' closing
+# tags and unbalance them; depth-tracking here avoids that.
 warcraft2_online_strip_align_divs() {
   python3 -c '
 import re, sys
@@ -322,7 +327,11 @@ import re, sys
 text = sys.stdin.read()
 open_re  = re.compile(r"<div\b[^>]*>")
 close_re = re.compile(r"</div>")
-align_open_re = re.compile(r"<div\b[^>]*\balign\s*=\s*[\"\x27][^\"\x27]*[\"\x27][^>]*>", re.IGNORECASE)
+align_open_re = re.compile(
+    r"<div\b[^>]*\b(?:align\s*=\s*[\"\x27][^\"\x27]*[\"\x27]"
+    r"|style\s*=\s*[\"\x27]\s*text-align\s*:[^\"\x27]*[\"\x27])[^>]*>",
+    re.IGNORECASE,
+)
 
 def find_matching_close(s, start):
     depth = 1
@@ -691,7 +700,9 @@ warcraft2_online_pre_markdown_fixes() {
           -e 's|<em><em>\([^<]*\)</em></em>|<em>\1</em>|g'
     ;;
     12207)
-      sed -e 's|</a><br /><br /><strong><span|</a></strong><br /><br /><strong><span|' \
+      sed -e 's|<strong><span style="font-size: 24pt;" class="bbc_size">||' \
+          -e 's|</span></strong><br /><span style="font-size: 14pt;" class="bbc_size">|<br />|' \
+          -e 's|</a><br /><br /><strong><span|</a></strong><br /><br /><strong><span|' \
           -e 's|</a><br /><br /></span></strong></strong></span><div align="center"><strong>|</a></span></strong><br /><br /><div align="center">|' \
           -e 's|<br /><br /></strong></div></div>|</div></div><br /><br />|'
     ;;
@@ -702,7 +713,7 @@ warcraft2_online_pre_markdown_fixes() {
       sed -e 's|<em><strong>WOMAN</strong></em>|<strong>WOMAN</strong>|g'
     ;;
     90051)
-      sed -e 's|<strong><strong>\([^<]*\)</strong></strong>|<strong>\</strong>|'
+      sed -e 's|<strong><strong>\([^<]*\)</strong></strong>|<strong>\1</strong>|'
     ;;
     80207|80214)
       sed -e 's|<span class="bbc_u"><em><em><strong>\([^>]*\)</strong></em></em></span>|<em><strong>\1</strong></em>|'
@@ -714,10 +725,10 @@ warcraft2_online_pre_markdown_fixes() {
     75598)
       sed -e 's|ROUND 2|ROUND 2</strong></span>|' \
           -e 's|<span style="text-shadow: red 1px 1px 1px"><strong></strong></span></strong></span>||' \
-          -e 's|<table class="bbc_table"><tr><td>Guns + Omed<br />VS (BO3)<br />Mousey + Sunya[z][/b][/glow]<br /></td></tr></table>[/b][/glow]|Guns + Omed<br />VS (BO3)<br />Mousey + Sunya[z]|'
+          -e 's|<table class="bbc_table"><tr><td>Guns + Omed<br />VS (BO3)<br />Mousey + Sunya[z][/b][/glow]<br /></td></tr></table>[/b][/glow]|[td]Guns + Omed<br />VS (BO3)<br />Mousey + Sunya[z]|'
     ;;
     4039)
-      sed -e 's@<div style="margin-top: 15px;"><iframe width="560" height="315" src="https://www.youtube.com/embed/$2" frameborder="0" allowfullscreen></iframe></div><table class="bbc_table"><tr><td>Viruz &amp; StarTale vs. Braviet &amp; Knitterhemd | NWTR | Warcraft 2 Festival VI Tournament[/url]</td></tr></table><div style="margin-top: 15px;"><iframe width="560" height="315" src="https://www.youtube.com/embed/$2" frameborder="0" allowfullscreen></iframe></div><br /><a href="" target="_blank" class="aeva_link bbc_link new_win">Viruz &amp; StarTale vs. Braviet &amp; Knitterhemd | Warcraft 2 Festival VI Tournament | Artic Circle</a>@<a href="https://www.youtube.com/embed/$2">Viruz &amp; StarTale vs. Braviet &amp; Knitterhemd | NWTR | Warcraft 2 Festival VI Tournament</a><br /><br /><a href="https://www.youtube.com/embed/$2">Viruz &amp; StarTale vs. Braviet &amp; Knitterhemd | Warcraft 2 Festival VI Tournament | Artic Circle</a>@'
+      sed -e 's@<div style="margin-top: 15px;"><iframe width="560" height="315" src="https://www.youtube.com/embed/$2" frameborder="0" allowfullscreen></iframe></div><table class="bbc_table"><tr><td>Viruz &amp; StarTale vs. Braviet &amp; Knitterhemd | NWTR | Warcraft 2 Festival VI Tournament[/url]</td></tr></table><div style="margin-top: 15px;"><iframe width="560" height="315" src="https://www.youtube.com/embed/$2" frameborder="0" allowfullscreen></iframe></div><br /><a href="" target="_blank" class="aeva_link bbc_link new_win">Viruz &amp; StarTale vs. Braviet &amp; Knitterhemd | Warcraft 2 Festival VI Tournament | Artic Circle</a>@<a href="https://www.youtube.com/embed/$2">[td]Viruz &amp; StarTale vs. Braviet &amp; Knitterhemd | NWTR | Warcraft 2 Festival VI Tournament</a><br /><br /><a href="https://www.youtube.com/embed/$2">Viruz &amp; StarTale vs. Braviet &amp; Knitterhemd | Warcraft 2 Festival VI Tournament | Artic Circle</a>@'
     ;;
     83232)
       sed -e 's|<a href=\"http://ladder.war2.ru/record.php?player1=\" class=\"bbc_link\" target=\"_blank\" rel=\"noopener noreferrer\">http://ladder.war2.ru/record.php?player1=</a><table class=\"bbc_table\"><tr><td>ViRuZ&amp;player2=LoNe</td></tr></table><br /><br />add [ TD ] before viruz name, the forum code wont allow the link to be posted correctly|<a href="https://ladder.war2.ru/record.php?player1=[TD]ViRuZ&player2=LoNe">https://ladder.war2.ru/record.php?player1=[TD]ViRuZ&player2=LoNe</a>|'
@@ -784,17 +795,16 @@ warcraft2_online_pre_markdown_fixes() {
       sed -e 's|should see that.<span class=\"bbc_u\"><br /><br /><br /></span></span>|should see that.</span><br /><br /><br />|'
     ;;
     53357|53369)
-      sed -e 's|<span style="text-shadow: [a-z]* 1px 1px 1px">\([^<]*\)</span>|<i>\1</i>|g' \
-          -e 's|<div style="text-align: right;">\(.*\)</div>|\1|'
-    ;;
-    60744|35693|61793|61797|70081|70134|90774)
-      sed -e 's|<div style="text-align: [a-z]*;">\(.*\)</div>|\1|g'
+      sed -e 's|<span style="text-shadow: [a-z]* 1px 1px 1px">\([^<]*\)</span>|<i>\1</i>|g'
     ;;
     90697)
       sed -e 's|<br /><span class="bbc_u"><br />|<br /><br /><span class="bbc_u">|'
     ;;
     81263)
       sed -e 's|<br /><span class="bbc_u"><br />|<br /><br /><span class="bbc_u">|'
+    ;;
+    91759)
+      sed -e 's|<br /><br />8.)|<br /><br />8)|'
     ;;
     90807)
       sed -e 's|<span class="bbc_u">Everyone who join TORA Tournament tomorow, the 6th June, will be automaticly add to my tournament before everyone else! <br />If we got by, they also gonna be the one choose for those by!<br />They also gonna be able to be watchers before everyone else! <br /></span><br /><strong>-No smurfs allowed<br />-AntiHack Needed</strong>|<span class="bbc_u">Everyone who join TORA Tournament tomorow, the 6th June, will be automaticly add to my tournament before everyone else! </span><br /><span class="bbc_u">If we got by, they also gonna be the one choose for those by!</span><br /><span class="bbc_u">They also gonna be able to be watchers before everyone else! </span><br /><br /><strong>-No smurfs allowed</strong><br /><strong>-AntiHack Needed</strong>|'
@@ -820,7 +830,7 @@ warcraft2_online_pre_markdown_fixes() {
     37285)
       sed -e 's|<img src="http://i68.tinypic.com/28but1k.jpg\]http://i68.tinypic.com/28but1k.jpg" alt="" class="bbc_img" />|<img src="http://i68.tinypic.com/28but1k.jpg" alt="" class="bbc_img" />|'
     ;;
-    97011)
+    97011|96218|96229)
       # SMF inserts a space in "8)" to suppress the smiley, breaking
       # the otherwise contiguous "1) … 16)" plain-text numbering and
       # causing pandoc's --to=plain renderer to renumber every list
@@ -829,6 +839,14 @@ warcraft2_online_pre_markdown_fixes() {
       # standard ordered-list style in the markdown.
       sed -e 's|>8 ) |>8) |' \
         | sed -E 's|>([0-9]+)\) |>\1. |g'
+    ;;
+    74589)
+      # The original post's numbered list skips the closing paren on
+      # item 8 ("8 Change PIN" instead of "8) Change PIN"), so pandoc's
+      # ordered-list reader treats it as a lazy continuation of item 7
+      # and renumbers every following item starting from 8 instead of
+      # 9. Restore the missing "8)" marker so the sequence stays intact.
+      sed -e 's|8 Change PIN|8) Change PIN|'
     ;;
     66831)
       sed -e 's|Python UDP hole punch client -- this can be compiled to EXE and started with War2Combat:<br />|Python UDP hole punch client -- this can be compiled to EXE and started with War2Combat:|' \
@@ -902,6 +920,9 @@ warcraft2_online_post_markdown_fixes() {
 # line, pandoc's GFM reader treats them as a single continuous list and
 # renumbers the second block. Insert an HTML comment between them to force
 # pandoc to treat them as separate lists, preserving the original numbering.
+# The separating "blank" line is matched with [ \t]* rather than requiring
+# it to be perfectly empty, since pandoc frequently emits it with a
+# trailing two-space hard-break marker ("  ") instead of truly empty.
 warcraft2_online_separate_adjacent_lists() {
   python3 -c '
 import re, sys
@@ -910,7 +931,7 @@ text = sys.stdin.read()
 # List markers: "1.", "1)", "+", "-", "*".
 # The second line must start with a marker that would otherwise continue/start a list.
 pattern = re.compile(
-    r"^(([0-9]+[.)]|[+\-*]) .*\n)\n(([0-9]+[.)]|[+\-*]) )",
+    r"^(([0-9]+[.)]|[+\-*]) .*\n)[ \t]*\n(([0-9]+[.)]|[+\-*]) )",
     re.MULTILINE
 )
 # Insert <!-- --> in the blank line.
@@ -965,12 +986,29 @@ sys.stdout.write(pattern.sub(convert, text))
 # standalone run of three or more dashes that follows a non-blank line
 # so the dashes render as a horizontal rule, matching both the behaviour
 # of "---" preceded by <br /><br /> and the validator's HR detection.
+#
+# A standalone line of just one or two dashes triggers the same setext
+# heading absorption, but inserting a blank line there merely turns it
+# into an empty bullet list item, still losing the dash text. Escape the
+# leading dash instead so it survives as literal text. Both checks
+# tolerate a leading blockquote prefix ("> ", possibly repeated for
+# nested quotes) so the fix also applies inside quoted post content.
 warcraft2_online_separate_dash_rules() {
   awk '
     {
-      if ($0 ~ /^-{3,}[[:space:]]*$/ && prev !~ /^[[:space:]]*$/) print ""
-      print
-      prev = $0
+      line = $0
+      match(line, /^(> )*/)
+      prefix = substr(line, 1, RLENGTH)
+      rest = substr(line, RLENGTH + 1)
+      if (rest ~ /^-{3,}[[:space:]]*$/ && prev !~ /^[[:space:]]*$/) {
+        print ""
+        print line
+      } else if (rest ~ /^-{1,2}[[:space:]]*$/ && prev !~ /^[[:space:]]*$/) {
+        print prefix "\\-" substr(rest, 2)
+      } else {
+        print line
+      }
+      prev = line
     }
   '
 }

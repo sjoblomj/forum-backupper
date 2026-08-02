@@ -98,7 +98,15 @@ stray_tags = re.findall(
 # as the angle-bracket form. Pandoc emits them whenever the visible link
 # text equals the href. They are valid markdown, not stray HTML.
 AUTOLINK_RE = re.compile(r"^(?:https?|ftp|mailto):", re.IGNORECASE)
-stray_tags = [tag for tag in stray_tags if not AUTOLINK_RE.match(tag[1:])]
+# warcraft2_online_separate_adjacent_lists inserts a literal "<!-- -->"
+# HTML comment between two adjacent lists to stop pandoc's GFM reader
+# from merging/renumbering them. It is intentional markdown, not a
+# leftover raw-HTML tag.
+stray_tags = [
+    tag
+    for tag in stray_tags
+    if not AUTOLINK_RE.match(tag[1:]) and not (tag.startswith("<!--") and tag.endswith("-->"))
+]
 if stray_tags:
     seen = []
     for tag in stray_tags:
@@ -130,8 +138,13 @@ segments = [
 ]
 segments = [segment for segment in segments if segment]
 
-HR_LINE_RE = re.compile(r"^(?:> )*(?:-{3,}|\*{3,}|_{3,}|={3,})[ \t]*$", re.MULTILINE)
-HR_SEGMENT_RE = re.compile(r"^[-_=*]{4,}$")
+HR_LINE_RE = re.compile(
+    r"^(?:> )*(?:-{3,}|\*{3,}|_{3,}|={3,}|([-*_=])(?: \1){2,})[ \t]*$",
+    re.MULTILINE,
+)
+# Also accept a space-separated thematic break (e.g. "- - -"), which is
+# valid CommonMark and renders identically to a contiguous "---" run.
+HR_SEGMENT_RE = re.compile(r"^(?:[-_=*]{4,}|([-_=*])(?: \1){2,})$")
 markdown_has_hr = bool(HR_LINE_RE.search(markdown_text))
 
 # Setext-heading absorption: when the source HTML contains

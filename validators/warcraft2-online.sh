@@ -116,7 +116,7 @@ validator_prepare_html_for_post() {
       validator_prepare_html_for_post_default "$post_id" \
         | sed -e 's|<img src="http://i68.tinypic.com/28but1k.jpg\]http://i68.tinypic.com/28but1k.jpg" alt="" class="bbc_img" />|<img src="http://i68.tinypic.com/28but1k.jpg" alt="" class="bbc_img" />|'
     ;;
-    97011)
+    97011|96218|96229)
       # Mirrors the converter's per-post fix: SMF's "8 )" anti-smiley
       # space is collapsed back to "8)" and "N)" markers are rewritten
       # to "N." so the in-order segment search sees the same numbering
@@ -124,6 +124,14 @@ validator_prepare_html_for_post() {
       validator_prepare_html_for_post_default "$post_id" \
         | sed -e 's|>8 ) |>8) |' \
         | sed -E 's|>([0-9]+)\) |>\1. |g'
+    ;;
+    74589)
+      # Mirrors the converter's per-post fix: the missing "8)" list
+      # marker (source text is "8 Change PIN") is restored so the
+      # in-order segment search sees the same numbering as the
+      # rendered markdown.
+      validator_prepare_html_for_post_default "$post_id" \
+        | sed -e 's|8 Change PIN|8) Change PIN|'
     ;;
     51205)
       # Mirrors the converter's per-post replacement: a leading "+ "
@@ -269,6 +277,19 @@ validator_prepare_html_for_post() {
       # the rendered "- " form.
       validator_prepare_html_for_post_default "$post_id" \
         | sed -e 's|<br />+ |<br />+|g'
+    ;;
+    13999)
+      # Mirrors the converter's per-post strip: a garbled leftover
+      # "[table][tr]" BBCode fragment sits directly inside a quoted
+      # "Quote from: NAME" link text (immediately before the "[td]"
+      # fragment that the converter leaves in place), and a second
+      # garbled "[/td][/tr][/table]" footer sits directly after the
+      # real closing </table> near the end of the post. The converter
+      # drops both; mirror that here so the in-order segment search
+      # does not look for text the converter intentionally removed.
+      validator_prepare_html_for_post_default "$post_id" \
+        | sed -e 's|\[table\]\[tr\]||' \
+              -e 's|<table class="bbc_table"><tr><td>Claw</td></tr></table>\[/td\]\[/tr\]\[/table\]|[td]Claw|'
     ;;
     93137)
       # Mirrors the converter's per-post rewrite (see the matching case
