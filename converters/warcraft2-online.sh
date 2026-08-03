@@ -908,18 +908,23 @@ sys.stdout.write(text)
 # "---" dividers render as horizontal rules instead of setext H2
 # underlines (see warcraft2_online_separate_dash_rules).
 warcraft2_online_post_markdown_fixes() {
+  local post_id="$1"
   warcraft2_online_finalize_sentinel_fences \
     | sed -E 's#<((https?|ftp)://[^>[:space:]]+)>#[\1](\1)#g' \
     | sed -E 's#<([^<>[:space:]]+@[^<>[:space:]]+)>#[\1](mailto:\1)#g' \
     | warcraft2_online_separate_dash_rules \
-    | warcraft2_online_separate_adjacent_lists
+    | warcraft2_online_separate_adjacent_lists \
+    | warcraft2_online_fix_ordered_list_numbering "$post_id"
 }
 
-# When the markdown contains two adjacent list-like blocks (paragraphs
-# starting with a list marker like "1." or "+") separated by a single blank
-# line, pandoc's GFM reader treats them as a single continuous list and
-# renumbers the second block. Insert an HTML comment between them to force
-# pandoc to treat them as separate lists, preserving the original numbering.
+# When the markdown contains two adjacent bullet-list-like blocks
+# (paragraphs starting with "+", "-" or "*") separated by a single blank
+# line, pandoc's GFM reader treats them as a single continuous list.
+# Insert an HTML comment between them to force pandoc to treat them as
+# separate lists. (Ordered-list markers, "1."/"1)", are handled more
+# generally by warcraft2_online_fix_ordered_list_numbering below, which
+# also covers cases this simple adjacency check cannot, such as markers
+# not separated by any blank line at all.)
 # The separating "blank" line is matched with [ \t]* rather than requiring
 # it to be perfectly empty, since pandoc frequently emits it with a
 # trailing two-space hard-break marker ("  ") instead of truly empty.
@@ -927,15 +932,118 @@ warcraft2_online_separate_adjacent_lists() {
   python3 -c '
 import re, sys
 text = sys.stdin.read()
-# Match a list-like line followed by a blank line and another list-like line.
-# List markers: "1.", "1)", "+", "-", "*".
-# The second line must start with a marker that would otherwise continue/start a list.
 pattern = re.compile(
-    r"^(([0-9]+[.)]|[+\-*]) .*\n)[ \t]*\n(([0-9]+[.)]|[+\-*]) )",
+    r"^([+\-*] .*\n)[ \t]*\n([+\-*] )",
     re.MULTILINE
 )
 # Insert <!-- --> in the blank line.
-print(pattern.sub(r"\1\n<!-- -->\n\n\3", text), end="")
+print(pattern.sub(r"\1\n<!-- -->\n\n\2", text), end="")
+'
+}
+
+# Forum posts frequently contain plain-text lines that begin with
+# "N." or "N)" but are not semantically an ordered list at all (numbered
+# rules, tournament-bracket "N. Player vs. M. Player" pairings, ranked
+# standings with tied/omitted numbers, etc). Because pandoc's HTML reader
+# treats a run of such lines (joined only by <br />, with no real HTML
+# list markup) as a single plain-text paragraph, its GFM *writer* emits
+# them verbatim, unescaped, at the start of a line. Any later markdown
+# parser (including this project's own validator, which re-renders the
+# saved markdown with `pandoc --to=plain`) then reads that verbatim text
+# as a *real* ordered list, and — per CommonMark — renumbers every item
+# consecutively from the first item's number, discarding whatever digits
+# the original text actually used for the rest.
+#
+# This function walks the markdown line by line, tracking the running
+# "next expected number" for whatever ordered-list run is currently open,
+# and inserts a paragraph break (blank line + `<!-- -->` + blank line)
+# immediately before any line whose literal number does not match that
+# expectation. Splitting there forces pandoc's *reader* to start a brand
+# new list at that line, so the new list's start number is taken from
+# the literal (correct) digits instead of being auto-incremented.
+#
+# A marker requires a real ASCII space/tab right after the "."/")" —
+# matching what pandoc itself requires to recognize a new list item —
+# so a line like "3.[Diablo II] ..." (no space) or "3)\xa0click ..."
+# (a `&nbsp;` instead of a space, since SMF commonly pads a lone digit
+# marker with `&nbsp;` to stop it being read as a smiley) is *not*
+# treated as a marker here either, matching pandoc swallowing it as a
+# lazy continuation of the previous item instead of a new one.
+#
+# A list run is considered still "open" across such a non-marker line
+# only when that line immediately follows (no blank line) the previous
+# marker line — mirroring CommonMark's "lazy continuation" rule, under
+# which the line is swallowed into the previous item without
+# contributing a new item, silently shifting every following item's
+# number. The next *real* marker after it is then compared against the
+# number the previous real item left behind, so the shift is detected
+# and a break is inserted right there — even though no blank line
+# separated them in the source. A non-marker line that instead follows
+# a real blank line ends the list normally (as it would in any
+# correctly-formed document), so tracking resets there and no separator
+# is inserted.
+#
+# A handful of posts number their items in a way that was never meant
+# to be a simple ascending sequence in the first place (a descending
+# countdown, a joke ranking with a huge deliberate gap, or a changelog
+# where the author themselves typed two adjacent numbers out of order).
+# The generic "number doesn't match expectation" rule above would still
+# "fix" these by forcing every mismatched item into its own one-item
+# list, which is technically consistent with the literal source digits
+# but is not the kind of conversion artifact this function targets.
+# These are left untouched (skip the whole function) and fall back to
+# plain pandoc auto-renumbering.
+warcraft2_online_fix_ordered_list_numbering() {
+  local post_id="$1"
+  case "$post_id" in
+    91759|108350|94603|94006)
+      cat
+      return
+    ;;
+  esac
+  python3 -c '
+import re, sys
+
+text = sys.stdin.read()
+lines = text.split("\n")
+
+quote_re  = re.compile(r"^(> )*")
+blank_re  = re.compile(r"^[ \t]*$")
+marker_re = re.compile(r"^([0-9]+)[.)][ \t]+\S")
+
+out = []
+prev_num = None
+prev_blank = True
+prev_prefix = ""
+
+for line in lines:
+    qm = quote_re.match(line)
+    prefix = qm.group(0)
+    rest = line[qm.end():]
+    is_blank = bool(blank_re.match(rest))
+    m = None if is_blank else marker_re.match(rest)
+    if m:
+        num = int(m.group(1))
+        effective_prev = prev_num if prefix == prev_prefix else None
+        if effective_prev is not None and num != effective_prev + 1:
+            out.append(prefix.rstrip())
+            out.append(prefix + "<!-- -->")
+            out.append(prefix.rstrip())
+        out.append(line)
+        prev_num = num
+        prev_blank = False
+        prev_prefix = prefix
+    elif is_blank:
+        out.append(line)
+        prev_blank = True
+    else:
+        out.append(line)
+        if prev_blank or prefix != prev_prefix:
+            prev_num = None
+        prev_blank = False
+        prev_prefix = prefix
+
+sys.stdout.write("\n".join(out))
 '
 }
 
@@ -1277,7 +1385,7 @@ thread_to_json() {
           | warcraft2_online_canonicalize_inline_tags \
           | MARKUP_CONTEXT="post $post_id" normalize_underline_to_bold_italic \
           | pandoc --from=html --to=gfm --wrap=none \
-          | warcraft2_online_post_markdown_fixes)"
+          | warcraft2_online_post_markdown_fixes "$post_id")"
 
         content_media_json="$(printf '%s' "$markdown" | extract_content_media_json)"
 
