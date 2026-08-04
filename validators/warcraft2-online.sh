@@ -178,6 +178,64 @@ validator_prepare_html_for_post() {
       validator_prepare_html_for_post_default "$post_id" \
         | sed -e 's|5. Controller for the slot|6. Controller for the slot|'
     ;;
+    48047)
+      # Mirrors the converter's per-post rewrite (see the matching case in
+      # converters/warcraft2-online.sh): the source has an outer
+      # <em>...</em> wrapping a sentence that itself contains a nested
+      # <em>via the server</em>, plus a literal "*theoretically*" written
+      # as plain text (not a tag) inside that sentence. Left as-is, the
+      # directly-nested <em> would trigger normalize_underline_to_bold_italic's
+      # nesting warning. The converter instead drops the outer <em> and
+      # turns the literal asterisks into their own <em>theoretically</em>,
+      # so "theoretically" ends up delimited by a real emphasis tag rather
+      # than literal asterisk characters. Mirror that here so the in-order
+      # segment search looks for "theoretically" as its own HTML text
+      # segment instead of the literal "*theoretically*" string.
+      validator_prepare_html_for_post_default "$post_id" \
+        | sed -e 's|<em>This <strong>could</strong> \*theoretically\*|This <strong>could</strong> <em>theoretically</em>|' \
+              -e 's|joining player.</em>|joining player.|'
+    ;;
+    91759)
+      # This post is deliberately excluded from the converter's
+      # warcraft2_online_fix_ordered_list_numbering (its numbering is a
+      # "Top 10" countdown, 10 down to 1, not a conversion artifact), so
+      # the markdown keeps the original descending digits. A markdown
+      # reader takes only the *first* item's number as the list start and
+      # then auto-increments, so the rendered plain text counts 10..19
+      # instead. Apply the same renumbering here so the in-order segment
+      # search looks for the numbers the rendered markdown actually has.
+      validator_prepare_html_for_post_default "$post_id" \
+        | sed -e 's|<br />9) |<br />11) |g' \
+              -e 's|<br />8\.) |<br />12) |g' \
+              -e 's|<br />7) |<br />13) |g' \
+              -e 's|<br />6) |<br />14) |g' \
+              -e 's|<br />5) |<br />15) |g' \
+              -e 's|<br />4) |<br />16) |g' \
+              -e 's|<br />3) |<br />17) |g' \
+              -e 's|<br />2) |<br />18) |g' \
+              -e 's|<br />1) |<br />19) |g'
+    ;;
+    94006)
+      # Excluded from warcraft2_online_fix_ordered_list_numbering: the
+      # author themselves typed two changelog items out of order
+      # ("… 4) 6) 7) 5)"), which is not a conversion artifact, so the
+      # markdown keeps those digits. A markdown reader renumbers the run
+      # consecutively from the first item, so the rendered plain text
+      # reads 5) 6) 7) in positional order. Mirror that here.
+      validator_prepare_html_for_post_default "$post_id" \
+        | sed -e 's|<br />6) Hadgar|<br />5) Hadgar|' \
+              -e 's|<br />7) Teron|<br />6) Teron|' \
+              -e 's|<br />5) Added|<br />7) Added|'
+    ;;
+    94603)
+      # Excluded from warcraft2_online_fix_ordered_list_numbering for the
+      # same reason as 94006: the author swapped two adjacent changelog
+      # numbers ("1) 3) 2)"), so the rendered plain text renumbers them
+      # to 1) 2) 3) in positional order. Mirror that here.
+      validator_prepare_html_for_post_default "$post_id" \
+        | sed -e 's|<br />3) fixed some grapfical bug|<br />2) fixed some grapfical bug|' \
+              -e 's|<br />2) fixed some other bugs|<br />3) fixed some other bugs|'
+    ;;
     8866|8949)
       # Works around a pandoc plain-text rendering quirk: an escaped
       # underscore in "industrial_complex" that sits immediately after
