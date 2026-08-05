@@ -904,9 +904,17 @@ sys.stdout.write(text)
 # (<user@host>, emitted by pandoc whenever a bbc_email link's text
 # equals its own address, e.g. <a href="mailto:x" class="bbc_email">x</a>)
 # to explicit [user@host](mailto:user@host) form, so the validator's
-# "no raw HTML tags" check does not flag either. Finally ensures bare
-# "---" dividers render as horizontal rules instead of setext H2
-# underlines (see warcraft2_online_separate_dash_rules).
+# "no raw HTML tags" check does not flag either. Ensures bare "---"
+# dividers render as horizontal rules instead of setext H2 underlines
+# (see warcraft2_online_separate_dash_rules). Finally escapes a handful
+# of author-written "+"/"-" line-leading characters that would otherwise
+# be misread as Markdown list markers (see
+# warcraft2_online_escape_literal_list_markers). This last step must run
+# after pandoc: if the "\" escape were inserted earlier, in the raw HTML
+# (e.g. in warcraft2_online_pre_markdown_fixes), pandoc's GFM writer
+# would itself escape that backslash, doubling it to "\\+"/"\\-" and
+# breaking the round-trip through the validator's `pandoc --to=plain`
+# re-render.
 warcraft2_online_post_markdown_fixes() {
   local post_id="$1"
   warcraft2_online_finalize_sentinel_fences \
@@ -914,7 +922,51 @@ warcraft2_online_post_markdown_fixes() {
     | sed -E 's#<([^<>[:space:]]+@[^<>[:space:]]+)>#[\1](mailto:\1)#g' \
     | warcraft2_online_separate_dash_rules \
     | warcraft2_online_separate_adjacent_lists \
-    | warcraft2_online_fix_ordered_list_numbering "$post_id"
+    | warcraft2_online_fix_ordered_list_numbering "$post_id" \
+    | warcraft2_online_escape_literal_list_markers "$post_id"
+}
+
+# A handful of posts contain a literal "+" or "-" character at the very
+# start of a line that the author wrote as plain punctuation — a
+# free-hand "pros and cons" marker, or a continuation line introduced
+# with "+" ("also"/"additionally") — not as a Markdown list. Because the
+# character sits at the start of a line, pandoc's GFM writer already
+# emits it unescaped, and any later CommonMark reader (including this
+# project's own validator, which re-renders the saved Markdown with
+# `pandoc --to=plain`) treats it as a genuine bullet-list marker,
+# silently renumbering/rewriting it to "-" and losing the literal
+# character the author actually wrote. Escaping the marker as "\+"/"\-"
+# makes it round-trip as the literal character instead. This must run
+# after pandoc (see warcraft2_online_post_markdown_fixes above), so it
+# cannot be folded into warcraft2_online_pre_markdown_fixes.
+#
+# Each arm below matches only the specific line(s) known to need this
+# for that post, so no other "+"/"-" usage in the same post (e.g. mid-
+# line, or genuine list items) is affected.
+warcraft2_online_escape_literal_list_markers() {
+  local post_id="$1"
+  case "$post_id" in
+    47524)
+      # A lone "+" on its own line (not followed by any text, other
+      # than pandoc's trailing hard-break spaces).
+      sed -E 's/^\+[ \t]*$/\\+/'
+    ;;
+    17917|73891|1170)
+      # A "+ ..." continuation line ("also"/"additionally"), not a list.
+      sed -E 's/^\+ /\\+ /'
+    ;;
+    54649)
+      # A free-hand "pros and cons" list using "+" and "-" markers.
+      sed -E -e 's/^\+ /\\+ /' -e 's/^- /\\- /'
+    ;;
+    54650)
+      # Same "pros and cons" text as 54649, quoted one level deep here.
+      sed -E -e 's/^> \+ /> \\+ /' -e 's/^> - /> \\- /'
+    ;;
+    *)
+      cat
+    ;;
+  esac
 }
 
 # When the markdown contains two adjacent bullet-list-like blocks
