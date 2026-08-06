@@ -209,7 +209,7 @@ _wf_load_titles_once() {
   t2="$(date +%s%3N)"
   fetch_url="https://web.archive.org/web/${ts}id_/${_WF_INDEX_URL}"
   body_tmp="$(mktemp)"
-  code="$(curl -sL \
+  code="$(curl -sL --retry 3 --retry-connrefused --connect-timeout 15 \
     -A "${WAYBACK_USER_AGENT:-forum-backupper}" \
     -o "$body_tmp" \
     -w '%{http_code}' \

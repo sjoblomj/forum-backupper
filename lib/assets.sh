@@ -229,7 +229,8 @@ asset_download_if_missing() {
   ensure_dir "$(dirname "$destination_path")"
   tmp_file="$(mktemp)"
   err_file="$(mktemp)"
-  if ! meta="$(curl -sS -L -o "$tmp_file" -w '%{http_code}|%{content_type}' "$source_url" 2>"$err_file")"; then
+  if ! meta="$(curl -sS -L --retry 3 --retry-connrefused --connect-timeout 15 \
+      -o "$tmp_file" -w '%{http_code}|%{content_type}' "$source_url" 2>"$err_file")"; then
     err_text="$(cat "$err_file")"
     asset_warn red "failed to download $source_url: $err_text"
     asset_log_http_failure "$json_file" "$post_id" "$source_url" "$destination_path" "" "$(asset_strip_curl_prefix "$err_text")"
@@ -299,7 +300,8 @@ asset_wayback_download_if_missing() {
   while IFS= read -r ts; do
     [ -n "$ts" ] || continue
     wb_url="https://web.archive.org/web/${ts}id_/${source_url}"
-    http_code="$(curl -sS -L -o "$body_file" -w '%{http_code}' \
+    http_code="$(curl -sS -L --retry 1 --retry-connrefused --connect-timeout 15 \
+      -o "$body_file" -w '%{http_code}' \
       --max-time "${WAYBACK_FETCH_TIMEOUT:-60}" "$wb_url" 2>/dev/null || echo 0)"
     [ "$http_code" = "200" ] || { sleep "$delay"; continue; }
     h="$(sha256sum "$body_file" | awk '{print $1}')"

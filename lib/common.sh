@@ -44,9 +44,26 @@ log_tree_line_nonl() {
   esac
 }
 
+# Fetches a URL, retrying a bounded number of times on transient
+# problems (timeouts, connection-refused, and the HTTP 408/429/500/
+# 502/503/504 codes curl treats as retryable). curl backs off between
+# attempts on its own (1s, 2s, 4s, ...) and honors a Retry-After
+# response header if the server sends one, so this stays polite rather
+# than hammering the server. A failure that survives all retries is
+# reported on stderr and the caller still fails via the non-zero exit
+# (scripts run with `set -eu`).
 fetch_url() {
   url="$1"
-  curl -sL "$url"
+  err_file="$(mktemp)"
+  curl -sS -L --retry 3 --retry-connrefused --retry-max-time 120 \
+    --connect-timeout 15 --max-time 60 "$url" 2>"$err_file"
+  rc=$?
+  if [ "$rc" -ne 0 ]; then
+    printf 'fetch_url: failed to fetch %s after retries (curl exit %d): %s\n' \
+      "$url" "$rc" "$(cat "$err_file")" >&2
+  fi
+  rm -f "$err_file"
+  return "$rc"
 }
 
 ensure_dir() {
