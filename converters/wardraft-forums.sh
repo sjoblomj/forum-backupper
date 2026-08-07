@@ -75,6 +75,16 @@ def pre_json_fixes(post_id, html):
 
     if post_id == '146_3':
         html = re.sub(r'&lt;g&gt;\)', ')', html)
+        # Stray mid-line "&gt;" from the original poster's own quoting/wrap
+        # mistake (verified against the wayback-captured page.html itself,
+        # not introduced by this converter); only the ones preceded by a
+        # space are stray, the line-leading ones (right after <BR> or at the
+        # very start) are the real quote markers and must stay.
+        html = html.replace(' &gt;', ' ')
+    if post_id == '146_1_2_1_1_1_1_1':
+        # Same kind of stray "&gt;" as 146_3, here glued directly onto
+        # "scratch." with no space before it.
+        html = html.replace('scratch.&gt;', 'scratch.')
     if post_id == '165_8':
         html = re.sub(r'<BR>&gt;&gt;', '', html)
         html = re.sub(r'<BR>&lt;&lt;', '', html)
@@ -132,6 +142,30 @@ def parse_post(text, is_root, post_id):
     }
 
 
+def close_blockquote_before_reply(text):
+    # Once &gt; is unescaped to a real ">", any quoted line ("wrote:", the
+    # quoted text) is followed directly by the replying author's own text
+    # with only a single newline between them (the source has no <P> or
+    # blank line there, just one more <BR>). CommonMark's blockquote lazy
+    # continuation then swallows that reply text into the quote. Insert a
+    # blank line wherever a quoted line is directly followed by a
+    # non-quoted, non-blank line, so the blockquote is properly closed
+    # before the reply. (Transitions the other way - plain text straight
+    # into a ">" line - don't need this: a block quote is allowed to
+    # interrupt a paragraph.)
+    lines = text.split('\n')
+    out = []
+    in_quote = False
+    for line in lines:
+        is_quote_line = line.lstrip().startswith('>')
+        is_blank = line.strip() == ''
+        if in_quote and not is_quote_line and not is_blank:
+            out.append('')
+        out.append(line)
+        in_quote = is_quote_line if not is_blank else False
+    return '\n'.join(out)
+
+
 def html_to_markdown(html, post_id):
     if not html.strip():
         return ''
@@ -155,6 +189,7 @@ def html_to_markdown(html, post_id):
     # Greedy &gt; / &lt; -> > / <. A leading > becomes a real gfm blockquote,
     # which matches the original author's intent (quoting parent posts).
     out = res.stdout.replace('&gt;', '>').replace('&lt;', '<')
+    out = close_blockquote_before_reply(out)
     return out.strip()
 
 
