@@ -242,7 +242,7 @@ for chain, snaps in chain_files.items():
     info = parse_post(text, is_root=(chain == '0'), post_id=f'{topic_id}_{chain}')
     parsed[chain] = (chosen_ts, info)
 
-title = dir_title or (parsed.get('0', (None, {}))[1] or {}).get('title') or None
+title = (parsed.get('0', (None, {}))[1] or {}).get('title') or dir_title or None
 
 def post_id(chain):
     return f'{topic_id}_{chain}'
