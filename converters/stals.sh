@@ -40,6 +40,22 @@ if ' - ' in basename:
 else:
     topic_id, dir_title = basename, ''
 
+# dir_title comes from the sanitized directory name (reserved filesystem
+# characters like "?" replaced with "_"); the board's .metadata keeps the
+# real, unsanitized title as parsed from the index page, so prefer that
+# when it's available and only fall back to dir_title otherwise.
+def load_board_titles(topic_dir):
+    board_dir = os.path.dirname(topic_dir)
+    meta_path = os.path.join(os.path.dirname(board_dir), '.metadata')
+    try:
+        with open(meta_path, encoding='utf-8') as f:
+            data = json.load(f)
+    except (OSError, ValueError):
+        return {}
+    return (data.get('adapter') or {}).get('titles') or {}
+
+board_titles = load_board_titles(topic_dir)
+
 URL_PREFIX = "http://www.stals.com/war2/wwwboard/messages/"
 
 # Per-post header. The mailto wrapper around the name is optional, so
@@ -225,7 +241,7 @@ for chain, snaps in chain_files.items():
     info = parse_post(text, post_id=chain_to_post_id(chain))
     parsed[chain] = (chosen_ts, info)
 
-title = dir_title or None
+title = board_titles.get(topic_id) or dir_title or None
 
 posts_out = []
 for chain in sorted(required, key=chain_sort_key):
