@@ -59,6 +59,21 @@ MD_LINK_RE     = re.compile(r'(?<!\!)\[[^\]]*\]\(([^)\s]+)(?:\s+"[^"]*")?\)')
 MD_AUTOLINK_RE = re.compile(r'<(https?://[^>]+)>')
 
 
+def decode_html_bytes(data):
+    # These captures are late-90s/early-2000s pages; despite being served
+    # without a charset, most are actually Windows-1252 (curly quotes,
+    # accented letters typed straight from a Windows editor), not UTF-8.
+    # Try UTF-8 first so genuinely UTF-8 pages decode correctly, then fall
+    # back to cp1252, then latin-1 (which never fails) as a last resort,
+    # rather than silently replacing undecodable bytes with U+FFFD.
+    for enc in ('utf-8', 'cp1252'):
+        try:
+            return data.decode(enc)
+        except UnicodeDecodeError:
+            continue
+    return data.decode('latin-1')
+
+
 def extract_media_from_markdown(text):
     images = MD_IMAGE_RE.findall(text)
     links  = MD_LINK_RE.findall(text) + MD_AUTOLINK_RE.findall(text)
@@ -238,7 +253,7 @@ for chain, snaps in chain_files.items():
         print(f'  WARN: {len(md5s)} differing snapshots for chain {chain} '
               f'(topic {topic_id}); using latest ({bodies[-1][0]})', file=sys.stderr)
     chosen_ts, chosen_data = bodies[-1]
-    text = chosen_data.decode('utf-8', errors='replace')
+    text = decode_html_bytes(chosen_data)
     info = parse_post(text, is_root=(chain == '0'), post_id=f'{topic_id}_{chain}')
     parsed[chain] = (chosen_ts, info)
 
