@@ -100,6 +100,10 @@ def pre_json_fixes(post_id, html):
         # Same kind of stray "&gt;" as 146_3, here glued directly onto
         # "scratch." with no space before it.
         html = html.replace('scratch.&gt;', 'scratch.')
+    if post_id == '165_9':
+        # Remove the last row of dashes to prevent the line before to turn
+        # into a setext heading.
+        html = re.sub(r'<BR>---------------', '', html)
     if post_id == '165_8':
         html = re.sub(r'<BR>&gt;&gt;', '', html)
         html = re.sub(r'<BR>&lt;&lt;', '', html)
