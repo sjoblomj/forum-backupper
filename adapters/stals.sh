@@ -261,6 +261,7 @@ _st_load_index_once() {
     return 0
   fi
 
+  decode_to_utf8 "$body_tmp"
   _st_parse_index "$body_tmp"
   rm -f "$body_tmp"
   echo "Discovered ${#_st_titles[@]} topic title(s) and ${#_st_authors[@]} post info entry(ies) from index.html @ $ts"

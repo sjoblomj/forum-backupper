@@ -70,6 +70,34 @@ ensure_dir() {
   mkdir -p "$1"
 }
 
+# Re-encode the file at $1 to valid UTF-8, in place. Wayback captures of
+# late-90s/early-2000s pages are often served without a charset and are
+# frequently actually Windows-1252, not UTF-8 (curly quotes, accented
+# letters typed straight from a Windows editor); try utf-8 first so
+# genuinely UTF-8 pages are left alone, then cp1252, then latin-1 (which
+# never fails) as a last resort. This matters beyond display: jq's -R (raw
+# string) input mode silently replaces any invalid UTF-8 byte with U+FFFD
+# rather than erroring, so anything parsed here that later flows through
+# adapter_meta_save's jq pipeline into .metadata would otherwise lose data
+# permanently and unrecoverably (unlike page.json, .metadata has no raw
+# HTML fallback to re-derive the original byte from later).
+decode_to_utf8() {
+  python3 -c '
+import sys
+path = sys.argv[1]
+data = open(path, "rb").read()
+for enc in ("utf-8", "cp1252"):
+    try:
+        text = data.decode(enc)
+        break
+    except UnicodeDecodeError:
+        continue
+else:
+    text = data.decode("latin-1")
+open(path, "w", encoding="utf-8").write(text)
+' "$1"
+}
+
 decode_html() {
   sed -E \
     -e 's/&#0*39;/'"'"'/g' \

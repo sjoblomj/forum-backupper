@@ -224,6 +224,7 @@ _wf_load_titles_once() {
     return 0
   fi
 
+  decode_to_utf8 "$body_tmp"
   _wf_parse_oldindex "$body_tmp"
   rm -f "$body_tmp"
   echo "Discovered ${#_wf_titles[@]} topic title(s) and ${#_wf_authors[@]} post info entry(ies) from oldindex.html @ $ts"
