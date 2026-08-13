@@ -43,18 +43,30 @@ else:
 # dir_title comes from the sanitized directory name (reserved filesystem
 # characters like "?" replaced with "_"); the board's .metadata keeps the
 # real, unsanitized title as parsed from the index page, so prefer that
-# when it's available and only fall back to dir_title otherwise.
-def load_board_titles(topic_dir):
+# when it's available and only fall back to dir_title otherwise. The same
+# .metadata also often knows a "missing" post's author/timestamp even
+# though we never archived its actual content.
+def load_board_metadata(topic_dir):
     board_dir = os.path.dirname(topic_dir)
     meta_path = os.path.join(os.path.dirname(board_dir), '.metadata')
     try:
         with open(meta_path, encoding='utf-8') as f:
             data = json.load(f)
     except (OSError, ValueError):
-        return {}
-    return (data.get('adapter') or {}).get('titles') or {}
+        return {}, {}
+    adapter = data.get('adapter') or {}
+    return adapter.get('titles') or {}, adapter.get('postinfo') or {}
 
-board_titles = load_board_titles(topic_dir)
+board_titles, board_postinfo = load_board_metadata(topic_dir)
+
+
+def missing_post_meta(pid):
+    info = board_postinfo.get(pid)
+    if not info:
+        return None, None
+    timestamp = {'orig': info.get('date_orig') or None, 'iso8601': info.get('date_iso8601') or None}
+    author = {'name': info.get('author') or None, 'email': None, 'website': None}
+    return timestamp, author
 
 URL_PREFIX = "http://www.stals.com/war2/wwwboard/messages/"
 
@@ -262,17 +274,19 @@ posts_out = []
 for chain in sorted(required, key=chain_sort_key):
     pid = chain_to_post_id(chain)
     if chain in missing:
+        meta_ts, meta_author = missing_post_meta(pid)
         posts_out.append({
             'post': {'id': pid, 'chain': chain, 'missing': True},
-            'timestamp': None, 'author': None, 'content': None,
+            'timestamp': meta_ts, 'author': meta_author, 'content': None,
         })
         continue
     ts, info = parsed[chain]
     if info is None:
+        meta_ts, meta_author = missing_post_meta(pid)
         posts_out.append({
             'post': {'id': pid, 'chain': chain, 'url': chain_url(chain),
                      'snapshot_ts': ts, 'missing': True},
-            'timestamp': None, 'author': None, 'content': None,
+            'timestamp': meta_ts, 'author': meta_author, 'content': None,
         })
         continue
     posts_out.append({
