@@ -41,6 +41,35 @@ if ' - ' in basename:
 else:
     topic_id, dir_title = basename, ''
 
+# A "missing" post (root or reply) has no archived content, but the
+# board's .metadata often still knows who posted it and when, from
+# parsing the board's own index page. Use that to fill in author/
+# timestamp for an otherwise-empty "missing" stub.
+def load_board_postinfo(topic_dir):
+    board_dir = os.path.dirname(topic_dir)
+    meta_path = os.path.join(os.path.dirname(board_dir), '.metadata')
+    try:
+        with open(meta_path, encoding='utf-8') as f:
+            data = json.load(f)
+    except (OSError, ValueError):
+        return {}
+    return (data.get('adapter') or {}).get('postinfo') or {}
+
+board_postinfo = load_board_postinfo(topic_dir)
+
+
+def missing_post_meta(chain):
+    # postinfo is keyed by the raw post id: bare "<topic_id>" for the
+    # root (chain "0"), "<topic_id>_<chain>" for replies.
+    key = topic_id if chain == '0' else f'{topic_id}_{chain}'
+    info = board_postinfo.get(key)
+    if not info:
+        return None, None
+    timestamp = {'orig': info.get('date_orig') or None, 'iso8601': info.get('date_iso8601') or None}
+    author = {'name': info.get('author') or None, 'email': None, 'website': None}
+    return timestamp, author
+
+
 URL_PREFIX = "http://www.unet.univie.ac.at:80/~a8900070/cgi-bin/wdnget.cgi?"
 
 HEADER_RE = re.compile(
@@ -269,17 +298,19 @@ def post_id(chain):
 posts_out = []
 for chain in sorted(required, key=chain_sort_key):
     if chain in missing:
+        meta_ts, meta_author = missing_post_meta(chain)
         posts_out.append({
             'post': {'id': post_id(chain), 'chain': chain, 'missing': True},
-            'timestamp': None, 'author': None, 'content': None,
+            'timestamp': meta_ts, 'author': meta_author, 'content': None,
         })
         continue
     ts, info = parsed[chain]
     if info is None:
+        meta_ts, meta_author = missing_post_meta(chain)
         posts_out.append({
             'post': {'id': post_id(chain), 'chain': chain, 'url': chain_url(chain),
                      'snapshot_ts': ts, 'missing': True},
-            'timestamp': None, 'author': None, 'content': None,
+            'timestamp': meta_ts, 'author': meta_author, 'content': None,
         })
         continue
     posts_out.append({
