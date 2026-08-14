@@ -34,6 +34,13 @@ topic_to_json() {
 import sys, os, hashlib, json, re, subprocess
 from datetime import datetime, timezone
 
+def close_blockquote_before_reply(text):
+    return subprocess.run(
+        ['bash', '-c', '. ./lib/markup.sh; close_blockquote_before_reply'],
+        input=text, text=True, capture_output=True,
+    ).stdout
+
+
 topic_dir = sys.argv[1].rstrip('/')
 basename = os.path.basename(topic_dir)
 if ' - ' in basename:
@@ -188,30 +195,6 @@ def parse_post(text, is_root, post_id):
                       'images': images, 'links': links},
         'title':     title,
     }
-
-
-def close_blockquote_before_reply(text):
-    # Once &gt; is unescaped to a real ">", any quoted line ("wrote:", the
-    # quoted text) is followed directly by the replying author's own text
-    # with only a single newline between them (the source has no <P> or
-    # blank line there, just one more <BR>). CommonMark's blockquote lazy
-    # continuation then swallows that reply text into the quote. Insert a
-    # blank line wherever a quoted line is directly followed by a
-    # non-quoted, non-blank line, so the blockquote is properly closed
-    # before the reply. (Transitions the other way - plain text straight
-    # into a ">" line - don't need this: a block quote is allowed to
-    # interrupt a paragraph.)
-    lines = text.split('\n')
-    out = []
-    in_quote = False
-    for line in lines:
-        is_quote_line = line.lstrip().startswith('>')
-        is_blank = line.strip() == ''
-        if in_quote and not is_quote_line and not is_blank:
-            out.append('')
-        out.append(line)
-        in_quote = is_quote_line if not is_blank else False
-    return '\n'.join(out)
 
 
 def html_to_markdown(html, post_id):

@@ -33,6 +33,13 @@ topic_to_json() {
 import sys, os, hashlib, json, re, subprocess
 from datetime import datetime, timezone
 
+def close_blockquote_before_reply(text):
+    return subprocess.run(
+        ['bash', '-c', '. ./lib/markup.sh; close_blockquote_before_reply'],
+        input=text, text=True, capture_output=True,
+    ).stdout
+
+
 topic_dir = sys.argv[1].rstrip('/')
 basename = os.path.basename(topic_dir)
 if ' - ' in basename:
@@ -187,6 +194,7 @@ def parse_post(text, post_id):
 
     markdown = html_to_markdown(body, post_id)
     markdown = colon_quotes_to_blockquotes(markdown)
+    markdown = close_blockquote_before_reply(markdown)
     images, links = extract_media_from_markdown(markdown)
     return {
         'timestamp': {'orig': date_orig, 'iso8601': iso},

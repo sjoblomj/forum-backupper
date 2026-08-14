@@ -289,3 +289,34 @@ sys.stdout.write(result)
 '
 }
 
+# Reads Markdown on stdin and writes it to stdout with a blank line
+# inserted wherever a blockquote-quoted line ("> ...") is directly
+# followed by a non-quoted, non-blank line.
+#
+# Several forums' captured HTML has no <p> or blank line between a quoted
+# line (the parent post being quoted) and the replying author's own text
+# -- just one more line break. Once the source's own quote marker
+# (WarDraft's "&gt;", Stals' ": ") has been turned into a real CommonMark
+# ">", that missing separator means CommonMark's blockquote lazy
+# continuation swallows the reply text into the quote. This closes the
+# blockquote first. (The other direction -- plain text straight into a
+# ">" line -- needs no fix: a block quote is allowed to interrupt a
+# paragraph.)
+close_blockquote_before_reply() {
+  python3 -c '
+import sys
+
+lines = sys.stdin.read().split("\n")
+out = []
+in_quote = False
+for line in lines:
+    is_quote_line = line.lstrip().startswith(">")
+    is_blank = line.strip() == ""
+    if in_quote and not is_quote_line and not is_blank:
+        out.append("")
+    out.append(line)
+    in_quote = is_quote_line if not is_blank else False
+sys.stdout.write("\n".join(out))
+'
+}
+
