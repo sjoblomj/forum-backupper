@@ -86,7 +86,7 @@ Examples:
 
 `--convert` uses the loaded adapter's `thread_to_json` function and expects the existing backup layout created by sync mode.
 
-`--sync-assets` downloads missing assets from `page.json`, stores post-local assets with collision-safe names, and stores forum-relative assets beneath `OUTPUT_DIR/assets` while preserving directory structure.
+`--sync-assets` downloads missing assets from `page.json`. Avatars go to `OUTPUT_DIR/assets/avatars/<profile_id>/` and the forum's own smileys to `OUTPUT_DIR/assets/smileys/`. Attachments and other post images go in the directory of the page they appear on, with collision-safe names. On Wayback boards, which keep one `page.json` per topic, that is the topic's `<page>` or `<chain>` subdirectory.
 
 `--validate` checks that each post's generated Markdown is non-empty, does not still contain HTML tags, and still contains the prepared HTML text content in order.
 

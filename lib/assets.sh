@@ -84,6 +84,7 @@ asset_resolve_url() {
   local url="$1" base="${BASE_URL%/}"
   case "$url" in
     https://*|http://*) printf '%s\n' "$url" ;;
+    //*) printf 'https:%s\n' "$url" ;;
     /*) printf '%s%s\n' "$base" "$url" ;;
     *) printf '%s/%s\n' "$base" "$url" ;;
   esac
@@ -345,7 +346,7 @@ asset_wayback_download_if_missing() {
 
 sync_assets_page_json_file() {
   local json_file="$1" page_dir rows_file row post_id kind raw_url profile_id filename_orig filename_disk storage expects_image
-  local target_name target_path resolved_url relpath hook_relpath
+  local target_name target_path resolved_url relpath hook_relpath page_subdir
 
   [ -f "$json_file" ] || {
     echo "Page JSON not found: $json_file" >&2
@@ -356,13 +357,18 @@ sync_assets_page_json_file() {
   page_dir="$(dirname "$json_file")"
   rows_file="$(mktemp)"
 
+  # Wayback boards keep one page.json at the topic root, with each page's
+  # snapshots in a subdirectory named by the post's .page (paginated) or
+  # .chain (one page per post). Post-local assets belong in that
+  # subdirectory; other boards have a page.json per page and no such field.
   if ! jq -c '
     .posts[] as $post
-    | (if ($post.author.avatar_url // "") != "" then
+    | ((if ($post.author.avatar_url // "") != "" then
          {post_id:$post.post.id, kind:"avatar", url:$post.author.avatar_url, profile_id:($post.author.profile_id // ""), filename_orig:"", filename_disk:"", storage:"assets", expects_image:1}
        else empty end),
-      ($post.content.images[]? | {post_id:$post.post.id, kind:"image", url:., profile_id:"", filename_orig:"", filename_disk:"", storage:(if startswith("/") then "assets" else "post" end), expects_image:1}),
-      ($post.content.attachments[]? | {post_id:$post.post.id, kind:"attachment", url:.url, profile_id:"", filename_orig:(.filename_orig // ""), filename_disk:(.filename_disk // ""), storage:"post", expects_image:0})
+      ($post.content.images[]? | {post_id:$post.post.id, kind:"image", url:., profile_id:"", filename_orig:"", filename_disk:"", storage:(if startswith("/") and (startswith("//") | not) then "assets" else "post" end), expects_image:1}),
+      ($post.content.attachments[]? | {post_id:$post.post.id, kind:"attachment", url:.url, profile_id:"", filename_orig:(.filename_orig // ""), filename_disk:(.filename_disk // ""), storage:"post", expects_image:0}))
+    | . + {page_subdir:(($post.post.page // $post.post.chain // "") | tostring)}
   ' "$json_file" > "$rows_file"; then
     rm -f "$rows_file"
     echo "Invalid page JSON: $json_file" >&2
@@ -379,6 +385,7 @@ sync_assets_page_json_file() {
     filename_disk="$(printf '%s' "$row" | jq -r '.filename_disk')"
     storage="$(printf '%s' "$row" | jq -r '.storage')"
     expects_image="$(printf '%s' "$row" | jq -r '.expects_image')"
+    page_subdir="$(printf '%s' "$row" | jq -r '.page_subdir')"
 
     # Adapters may redirect avatar and image assets into a shared
     # layout under $OUTPUT_DIR/assets. The hook returns a relpath or
@@ -399,7 +406,7 @@ sync_assets_page_json_file() {
           else
             target_name="$(asset_post_local_filename "$post_id" "$kind" "$raw_url" "$filename_orig")"
           fi
-          target_path="$page_dir/$target_name"
+          target_path="$page_dir${page_subdir:+/$page_subdir}/$target_name"
         ;;
         assets)
           relpath="$(asset_assets_relpath "$raw_url")"
