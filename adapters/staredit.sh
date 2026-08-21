@@ -101,9 +101,18 @@ adapter_avatar_target_relpath() {
 # Forum-served images live under /skins/global_images/smilies/ (smiley
 # graphics) and /skins/ranks/ (rank icons). Deduplicate each under its
 # own assets/ subtree so we do not copy them into every page directory
-# that uses them. Other content images fall back to post-local handling.
+# that uses them. Other content images fall back to post-local handling,
+# including smileys hotlinked from other sites, whose names could collide
+# with the forum's own.
 adapter_image_target_relpath() {
   local post_id="$1" url="$2" relpath
+  case "$url" in
+    //*) return 0 ;;
+    /*) ;;
+    http://staredit.net/*|https://staredit.net/*) ;;
+    http://www.staredit.net/*|https://www.staredit.net/*) ;;
+    *) return 0 ;;
+  esac
   if relpath="$(asset_relpath_after_segment "$url" assets/smileys smileys smilies 2>/dev/null)"; then
     printf '%s\n' "$relpath"
     return 0
