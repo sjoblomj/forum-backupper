@@ -99,10 +99,23 @@ adapter_avatar_target_relpath() {
   printf 'assets/avatars/%s/%s\n' "$profile_id" "$basename"
 }
 
-# Keep content images post-local: this forum has no consistent shared
-# smiley host worth deduplicating, and the inline images come from a
-# wide variety of external sources whose paths are not relevant to
-# the backup layout.
+# Deduplicate this forum's own smileys under assets/smileys/<remainder>:
+#   ./images/smilies/grin.gif                            (phpBB)
+#   http://www.campaigncreations.org/forum/Smileys/classic/grin.gif (SMF)
+# Everything else stays post-local, including smileys hotlinked from
+# other sites, whose names could collide with the forum's own.
 adapter_image_target_relpath() {
-  :
+  local post_id="$1" url="$2"
+  case "$url" in
+    # phpBB renders Unicode emoji as Twemoji images from this CDN.
+    //cdn.jsdelivr.net/gh/twitter/twemoji@*/assets/svg/*)
+      asset_relpath_after_segment "$url" assets/smileys/twemoji svg || true
+      return 0
+    ;;
+    ./images/smilies/*|images/smilies/*) ;;
+    http://campaigncreations.org/forum/*|https://campaigncreations.org/forum/*) ;;
+    http://www.campaigncreations.org/forum/*|https://www.campaigncreations.org/forum/*) ;;
+    *) return 0 ;;
+  esac
+  asset_relpath_after_segment "$url" assets/smileys smilies smileys || true
 }
