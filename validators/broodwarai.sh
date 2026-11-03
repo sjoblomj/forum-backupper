@@ -50,6 +50,11 @@ validator_prepare_html_for_post() {
               -e 's|3\. Battlecruiser|4. Battlecruiser|' \
               -e 's|4\. HighTemplar|5. HighTemplar|'
     ;;
+    6503)
+      # Mirrors the converter's per-post swap of "<<...>>" for "[[...]]".
+      validator_prepare_html_for_post_default "$post_id" \
+        | sed -e 's|&lt;&lt;UPDATED for 1.16.1 now&gt;&gt;|[[UPDATED for 1.16.1 now]]|'
+    ;;
     *)  validator_prepare_html_for_post_default "$post_id" ;;
   esac
 }

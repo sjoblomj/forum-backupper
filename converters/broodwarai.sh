@@ -23,6 +23,18 @@
 broodwarai_pre_markdown_fixes() {
   local post_id="$1"
   case "$post_id" in
+    8233|8922|10244)
+      # Pandoc's gfm writer drops a punctuation character that directly
+      # follows a backslash, so the closing quote in text such as
+      # "unit\" would be lost. An empty span keeps the two apart; it
+      # leaves no trace in the markdown.
+      sed -e 's|&#092;&quot;|\&#092;<span></span>\&quot;|g'
+    ;;
+    6503)
+      # Pandoc emits "<<...>>" as "\<\<...\>\>", which reads as a stray
+      # HTML tag. Use square brackets instead.
+      sed -e 's|&lt;&lt;UPDATED for 1.16.1 now&gt;&gt;|[[UPDATED for 1.16.1 now]]|'
+    ;;
     *)  cat ;;
   esac
 }
