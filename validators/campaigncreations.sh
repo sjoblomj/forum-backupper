@@ -207,6 +207,14 @@ validator_prepare_html_for_post() {
             -e 's/4\) Another fix attempt/5) Another fix attempt/' \
             -e 's/([0-9]+)\) /\1. /g'
     ;;
+    65733|68669|68672|68673|68679|68680|68681|68925|68928|68929|59470|63306|68688|68691|68694|68695|68752|68761|68815|68882|68904|68916|65199|67579|68649|68805|68879|68891|68900|68902|68903|68905|68909|68913|68914|68915|68917|68922|68924|65198|59879|68648|64679|65260|68811|68813|68814|68816|68817|68819|68836|68866|68873|68876|63305|59468|64036|68650|67580)
+      # Mirrors the converter's per-post fix in
+      # campaigncreations_pre_markdown_fixes: the "www." is dropped from
+      # "www.wos.campaigncreations.org" images and links, so the checks
+      # look for the rewritten URLs in the produced markdown.
+      validator_prepare_html_for_post_default "$post_id" \
+        | sed -e 's|www\.wos\.campaigncreations\.org|wos.campaigncreations.org|g'
+    ;;
     *)
       validator_prepare_html_for_post_default "$post_id"
     ;;
