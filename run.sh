@@ -8,9 +8,10 @@ MODE="sync"
 CONF=""
 TARGET=""
 TARGET_JSON=""
+DRY_RUN=false
 
 usage() {
-  echo "Usage: $0 [--sync|--convert|--validate|--sync-assets] [--verbose] [--json] [--target <path>] <config-file>"
+  echo "Usage: $0 [--sync|--convert|--validate|--sync-assets|--reset-failed] [--verbose] [--json] [--dry-run] [--target <path>] <config-file>"
   echo
   echo "Options:"
   echo "  -h, --help        Show this help message and exit"
@@ -18,6 +19,9 @@ usage() {
   echo "  --convert         Convert existing page.html files into page.json"
   echo "  --validate        Validates that page.json is correct"
   echo "  --sync-assets     Download missing assets referenced by page.json"
+  echo "  --reset-failed    Find stored pages that are empty or error pages, and"
+  echo "                    make the next --sync download them again"
+  echo "  --dry-run         Only list what --reset-failed would reset"
   echo "  --verbose         Enable verbose output"
   echo "  --json            Write validation failures to a JSON report file"
   echo "                    named validation-<config>-<timestamp>.json"
@@ -39,6 +43,8 @@ while [ "$#" -gt 0 ]; do
     --convert) MODE="convert" ;;
     --validate) MODE="validate" ;;
     --sync-assets) MODE="sync-assets" ;;
+    --reset-failed) MODE="reset-failed" ;;
+    --dry-run) DRY_RUN=true ;;
     --verbose) VERBOSE=true ;;
     --json) JSON_OUTPUT=true ;;
     --target)
@@ -93,6 +99,11 @@ if $JSON_OUTPUT && [ "$MODE" != "validate" ]; then
   exit 1
 fi
 
+if $DRY_RUN && [ "$MODE" != "reset-failed" ]; then
+  echo "--dry-run is only supported with --reset-failed" >&2
+  exit 1
+fi
+
 export VERBOSE
 
 source "$CONF"
@@ -141,7 +152,18 @@ case "$MODE" in
       worklist_for_each_page_dir sync_assets_page_dir
       worklist_cleanup
       trap - EXIT
+      sync_report_failures
     fi
+  ;;
+  reset-failed)
+    if [ "${SYNC_MODE:-}" = "wayback" ]; then
+      echo "--reset-failed does not apply to Wayback boards, which retry failed snapshots on every sync" >&2
+      exit 1
+    fi
+    source "./lib/common.sh"
+    source "./lib/sync_meta.sh"
+    source "./lib/sync.sh"
+    run_reset_failed_mode "$DRY_RUN"
   ;;
   convert)
     source "./lib/common.sh"

@@ -55,7 +55,7 @@ Note that `max_page_seen` is not necessarily the current live page count of the 
 ## Usage
 
 ```sh
-./run.sh [--sync|--convert|--validate|--sync-assets] [--verbose] <config-file>
+./run.sh [--sync|--convert|--validate|--sync-assets|--reset-failed] [--verbose] <config-file>
 ```
 
 Modes:
@@ -64,6 +64,7 @@ Modes:
 - `--convert` — do not fetch anything; walk `OUTPUT_DIR`, convert each `page.html` into a sibling `page.json`, and overwrite any existing `page.json`
 - `--validate` — walk `OUTPUT_DIR`, validate each `page.json` post's `.content.markdown` against the adapter-prepared HTML derived from `.content.orig`
 - `--sync-assets` — walk `OUTPUT_DIR`, download any missing assets referenced by `page.json` (attachments, content images, avatars, and other relative image assets)
+- `--reset-failed` — do not fetch anything; find stored `page.html` files that are empty or error pages, and make the next `--sync` download them again. Add `--dry-run` to only list them
 
 `--convert` and `--validate` additionally accept `--target <path>` to scope the
 run to a single `page.html`/`page.json` file or to a directory walked
@@ -89,6 +90,20 @@ Examples:
 `--sync-assets` downloads missing assets from `page.json`. Avatars go to `OUTPUT_DIR/assets/avatars/<profile_id>/` and the forum's own smileys to `OUTPUT_DIR/assets/smileys/`. Attachments and other post images go in the directory of the page they appear on, with collision-safe names. On Wayback boards, which keep one `page.json` per topic, that is the topic's `<page>` or `<chain>` subdirectory.
 
 `--validate` checks that each post's generated Markdown is non-empty, does not still contain HTML tags, and still contains the prepared HTML text content in order.
+
+### Failed downloads
+
+`--sync` does not store a page that fails to download, whether from a connection problem, an HTTP error, an empty or cut-off response, or an error page recognized by the adapter's `adapter_page_error_reason`. The thread stays unfinished so that the next `--sync` retries it, starting from the page that failed. A thread that returns 404 or 410 is treated as deleted and is not retried. After 5 failures in a row the forum is assumed to be down and the sync stops early (set `SYNC_MAX_CONSECUTIVE_FAILURES` to change this). The run lists what failed and exits non-zero.
+
+Pages stored before this check existed are not retried by themselves:
+
+```sh
+./run.sh --reset-failed --dry-run configs/warcraft2-online.conf   # list them
+./run.sh --reset-failed configs/warcraft2-online.conf             # mark them for download
+./run.sh --sync configs/warcraft2-online.conf
+```
+
+`tools/audit-downloads.py` reports on a whole backup without changing anything or using the network, including what `--reset-failed` cannot see: missing page directories, unconverted pages, and pages a thread links to that were never stored.
 
 ## Configuration
 

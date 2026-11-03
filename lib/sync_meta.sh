@@ -55,6 +55,20 @@ sync_meta_set_max_page_seen() {
     | _sync_meta_write "$file"
 }
 
+sync_meta_clear_max_page_seen() {
+  file="$1"
+  _sync_meta_read "$file" \
+    | jq 'del(.max_page_seen)' \
+    | _sync_meta_write "$file"
+}
+
+sync_meta_clear_thread_tag() {
+  file="$1"; tid="$2"
+  _sync_meta_read "$file" \
+    | jq --arg tid "$tid" 'del(.threads[$tid])' \
+    | _sync_meta_write "$file"
+}
+
 sync_meta_get_thread_tag() {
   file="$1"; tid="$2"
   _sync_meta_read "$file" | jq -r --arg tid "$tid" '.threads[$tid].tag // ""'
