@@ -52,18 +52,55 @@ log_tree_line_nonl() {
 # than hammering the server. A failure that survives all retries is
 # reported on stderr and the caller still fails via the non-zero exit
 # (scripts run with `set -eu`).
+#
+# HTTP error statuses count as failures, so that an error page is never
+# mistaken for content. 404 and 410 say the page is gone rather than
+# temporarily unavailable, which is reported as exit status FETCH_RC_GONE
+# so that callers can tell the two apart.
+FETCH_RC_GONE=200
+
 fetch_url() {
-  url="$1"
+  local url="$1" err_file rc=0
   err_file="$(mktemp)"
-  curl -sS -L --retry 3 --retry-connrefused --retry-max-time 120 \
-    --connect-timeout 15 --max-time 60 "$url" 2>"$err_file"
-  rc=$?
-  if [ "$rc" -ne 0 ]; then
+  curl -sS -L --fail --retry 3 --retry-connrefused --retry-max-time 120 \
+    --connect-timeout 15 --max-time 60 "$url" 2>"$err_file" || rc=$?
+  if [ "$rc" -eq 22 ] && LC_ALL=C grep -qE 'error: (404|410)' "$err_file"; then
+    rc="$FETCH_RC_GONE"
+  elif [ "$rc" -ne 0 ]; then
     printf 'fetch_url: failed to fetch %s after retries (curl exit %d): %s\n' \
       "$url" "$rc" "$(cat "$err_file")" >&2
   fi
   rm -f "$err_file"
   return "$rc"
+}
+
+# Prints why the HTML in $1 is not a usable forum page, or nothing if it
+# looks fine. A successful response can still be useless: an empty body,
+# a cut-off document, or an error page served with status 200. Adapters
+# can recognize their forum's own error pages by defining
+# adapter_page_error_reason, which prints a reason given the HTML in $1.
+forum_page_error_reason() {
+  local html="$1"
+  if [ -z "$html" ]; then
+    echo "empty response"
+  elif ! printf '%s' "$html" | LC_ALL=C grep -qi '</html>'; then
+    echo "no closing </html> tag"
+  elif declare -F adapter_page_error_reason >/dev/null; then
+    adapter_page_error_reason "$html"
+  fi
+}
+
+# Like fetch_url, but also fails on a response that is not a usable forum
+# page. Use this for anything that gets stored or parsed as a forum page.
+fetch_forum_page() {
+  local url="$1" html reason
+  html="$(fetch_url "$url")" || return $?
+  reason="$(forum_page_error_reason "$html")"
+  if [ -n "$reason" ]; then
+    printf 'fetch_forum_page: rejecting %s: %s\n' "$url" "$reason" >&2
+    return 1
+  fi
+  printf '%s' "$html"
 }
 
 ensure_dir() {

@@ -1,8 +1,16 @@
+# SMF serves this page when it cannot reach its database. Matches the
+# heading rather than the title, as a thread may be titled the same.
+adapter_page_error_reason() {
+  if printf '%s' "$1" | LC_ALL=C grep -q '<h3>Connection Problems</h3>'; then
+    echo 'SMF "Connection Problems" page'
+  fi
+}
+
 get_board_name() {
   board_id="$1"
 
   url="$(get_board_page_url "$board_id" 1)"
-  html="$(fetch_url "$url")"
+  html="$(fetch_forum_page "$url")" || return 1
 
   name="$(echo "$html" \
     | LC_ALL=C sed -nE 's#.*<title>([^<]+)</title>.*#\1#p' \
