@@ -163,7 +163,7 @@ def pre_json_fixes(post_id, html):
     # so post_id-specific tweaks here also keep the validator happy.
     # Default is pass-through; add branches per post id as needed.
     if post_id == '10':
-        html = re.sub(r'<img src="<img', '<img', html)
+        html = re.sub(r'<img src="<img src="http://www.geocitites.com', '<img src="http://www.geocities.com', html)
     return html
 
 
