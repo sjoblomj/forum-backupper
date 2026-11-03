@@ -108,6 +108,10 @@ export VERBOSE
 
 source "$CONF"
 
+# Must stay ahead of the adapter: lib/assets.sh defines default hooks
+# (adapter_asset_use_wayback, adapter_image_target_relpath, ...) that
+# adapters override, and sourcing it later would undo those overrides.
+source "./lib/assets.sh"
 source "./adapters/$ADAPTER.sh"
 
 case "$MODE" in
@@ -120,7 +124,6 @@ case "$MODE" in
       source "./lib/process.sh"
       source "./validators/html_to_markdown.sh"
       [ -f "./validators/$ADAPTER.sh" ] && source "./validators/$ADAPTER.sh"
-      source "./lib/assets.sh"
       source "./lib/sync_meta.sh"
       source "./lib/markup.sh"
       source "./converters/$ADAPTER.sh"
@@ -138,7 +141,6 @@ case "$MODE" in
       source "./lib/process.sh"
       source "./validators/html_to_markdown.sh"
       [ -f "./validators/$ADAPTER.sh" ] && source "./validators/$ADAPTER.sh"
-      source "./lib/assets.sh"
       source "./lib/sync_meta.sh"
       source "./lib/sync.sh"
       source "./lib/markup.sh"
@@ -171,7 +173,6 @@ case "$MODE" in
     source "./lib/process.sh"
     source "./validators/html_to_markdown.sh"
     [ -f "./validators/$ADAPTER.sh" ] && source "./validators/$ADAPTER.sh"
-    source "./lib/assets.sh"
     source "./lib/sync_meta.sh"
     source "./lib/markup.sh"
     source "./converters/$ADAPTER.sh"
@@ -212,11 +213,9 @@ case "$MODE" in
   ;;
   sync-assets)
     source "./lib/common.sh"
-    source "./lib/assets.sh"
     # Sourced so adapter_asset_use_wayback overrides can call
     # wayback_cdx_list_snapshots from asset_wayback_download_if_missing.
     source "./lib/wayback_cdx.sh"
-    [ -f "./adapters/$ADAPTER.sh" ] && source "./adapters/$ADAPTER.sh"
     run_sync_assets_mode
   ;;
 esac
