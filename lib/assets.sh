@@ -81,7 +81,8 @@ PY
 }
 
 asset_resolve_url() {
-  local url="$1" base="${BASE_URL%/}"
+  local url="$1" base="${BASE_URL:-}"
+  base="${base%/}"
   case "$url" in
     https://*|http://*) printf '%s\n' "$url" ;;
     //*) printf 'https:%s\n' "$url" ;;
