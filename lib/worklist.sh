@@ -33,6 +33,23 @@ worklist_for_each_page_dir() {
   return "$_had_failure"
 }
 
+# Like worklist_for_each_page_dir, but runs the callback in parallel jobs.
+# Only for callbacks that are safe to run concurrently (no network politeness
+# limits, no shared state besides appends to the worklist).
+worklist_for_each_page_dir_parallel() {
+  local callback="$1" batch_file rc=0
+
+  [ -n "${WORKLIST_FILE:-}" ] || return 0
+  [ -f "$WORKLIST_FILE" ] || return 0
+
+  batch_file="$(mktemp)"
+  cat "$WORKLIST_FILE" > "$batch_file"
+  : > "$WORKLIST_FILE"
+  parallel_for_each "$callback" "$batch_file" continue || rc=$?
+  rm -f "$batch_file"
+  return "$rc"
+}
+
 worklist_cleanup() {
   [ -n "${WORKLIST_FILE:-}" ] && [ -f "$WORKLIST_FILE" ] && rm -f "$WORKLIST_FILE"
   WORKLIST_FILE=""

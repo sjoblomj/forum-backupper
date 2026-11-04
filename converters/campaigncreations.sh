@@ -1406,7 +1406,7 @@ thread_to_json() {
           | campaigncreations_strip_img_draggable "$post_id" \
           | campaigncreations_canonicalize_inline_tags \
           | MARKUP_CONTEXT="post $post_id" normalize_underline_to_bold_italic \
-          | pandoc --from=html --to=gfm --wrap=none \
+          | pandoc_convert html gfm \
           | campaigncreations_post_markdown_fixes "$post_id")"
 
         content_media_json="$(printf '%s' "$markdown" | extract_content_media_json)"

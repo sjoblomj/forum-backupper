@@ -1037,27 +1037,27 @@ thread_to_json() {
           | staredit_expand_trigger_boxes \
           | staredit_expand_collapse_boxes \
           | staredit_normalize_quote_names \
-          | sed "s|<div class=\"progress_wrap\"><span class=\"progress_text\">Progress: \([0-9]*\)%</span><br><div class=\"progress_fill\" style=\"width:[0-9]*%\"></div></div>|Progress: \1%|g" \
-          | sed "s|<span style='[^']*'>||g" \
-          | sed "s|</span>||g" \
-          | sed 's/ class="image_clickable"//g' \
-          | sed 's/ id="image_clickable_[^"]*"//g' \
-          | sed 's|<div class="quote_name">Quote from <img[^>]*><a [^>]*>\([^<]*\)</a></div>|<div class="quote_name">Quote from \1</div>|g' \
-          | sed 's|<div class="quote_name">Quote from <a [^>]*>\([^<]*\)</a></div>|<div class="quote_name">Quote from \1</div>|g' \
-          | sed 's|<div class="quote_titleBox"><div class="quote_title"><div class="quote_nameBox"><div class="quote_name">Quote from \([^<]*\)</div></div></div></div>|<p><em>Quote from \1</em></p>|g' \
-          | sed 's|<div class="quote_titleBox"><div class="quote_title"><div class="quote_nameBox"><div class="quote_name">Quote</div></div></div></div>|<p><em>Quote</em></p>|g' \
-          | sed 's|<iframe class=\"youtube-player\" type=\"text/html\" width=\"[0-9]*\" height=\"[0-9]*\" src=\"https*\:\/\/www.youtube.com/embed/\([^"]*\)\" frameborder=\"[0-9]*\"></iframe>|<a href="https://www.youtube.com/watch?v=\1">YouTube</a>|g' \
+          | sed -e "s|<div class=\"progress_wrap\"><span class=\"progress_text\">Progress: \([0-9]*\)%</span><br><div class=\"progress_fill\" style=\"width:[0-9]*%\"></div></div>|Progress: \1%|g" \
+                -e "s|<span style='[^']*'>||g" \
+                -e "s|</span>||g" \
+                -e 's/ class="image_clickable"//g' \
+                -e 's/ id="image_clickable_[^"]*"//g' \
+                -e 's|<div class="quote_name">Quote from <img[^>]*><a [^>]*>\([^<]*\)</a></div>|<div class="quote_name">Quote from \1</div>|g' \
+                -e 's|<div class="quote_name">Quote from <a [^>]*>\([^<]*\)</a></div>|<div class="quote_name">Quote from \1</div>|g' \
+                -e 's|<div class="quote_titleBox"><div class="quote_title"><div class="quote_nameBox"><div class="quote_name">Quote from \([^<]*\)</div></div></div></div>|<p><em>Quote from \1</em></p>|g' \
+                -e 's|<div class="quote_titleBox"><div class="quote_title"><div class="quote_nameBox"><div class="quote_name">Quote</div></div></div></div>|<p><em>Quote</em></p>|g' \
+                -e 's|<iframe class=\"youtube-player\" type=\"text/html\" width=\"[0-9]*\" height=\"[0-9]*\" src=\"https*\:\/\/www.youtube.com/embed/\([^"]*\)\" frameborder=\"[0-9]*\"></iframe>|<a href="https://www.youtube.com/watch?v=\1">YouTube</a>|g' \
           | staredit_canonicalize_inline_tags \
-          | sed 's|<br /><u>\([^<]*\)</u><br />|<br /><h2>\1</h2>|g' \
-          | sed 's|<br /><b><u>\([^<]*\)</u></b><br />|<br /><h2>\1</h2>|g' \
-          | sed 's|<br /><u><b>\([^<]*\)</b></u><br />|<br /><h2>\1</h2>|g' \
-          | sed 's|<br /><b><u>\([^<]*\)</b></u><br />|<br /><h2>\1</h2>|g' \
-          | sed 's|<br /><u><b>\([^<]*\)</u></b><br />|<br /><h2>\1</h2>|g' \
+          | sed -e 's|<br /><u>\([^<]*\)</u><br />|<br /><h2>\1</h2>|g' \
+                -e 's|<br /><b><u>\([^<]*\)</u></b><br />|<br /><h2>\1</h2>|g' \
+                -e 's|<br /><u><b>\([^<]*\)</b></u><br />|<br /><h2>\1</h2>|g' \
+                -e 's|<br /><b><u>\([^<]*\)</b></u><br />|<br /><h2>\1</h2>|g' \
+                -e 's|<br /><u><b>\([^<]*\)</u></b><br />|<br /><h2>\1</h2>|g' \
           | MARKUP_CONTEXT="post $post_id" normalize_underline_to_bold_italic \
-          | sed 's|<div class="quote_box">|<blockquote>|g' \
-          | sed 's|<div class="quote_content">||g' \
-          | sed 's|</div></div>|</blockquote>|g' \
-          | pandoc --from=html --to=gfm --wrap=none \
+          | sed -e 's|<div class="quote_box">|<blockquote>|g' \
+                -e 's|<div class="quote_content">||g' \
+                -e 's|</div></div>|</blockquote>|g' \
+          | pandoc_convert html gfm \
           | staredit_post_markdown_fixes \
           | sed 's|<\(https\?://[^>]*\)>|[\1](\1)|g')"
 

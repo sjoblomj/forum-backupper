@@ -178,7 +178,8 @@ case "$MODE" in
     source "./converters/$ADAPTER.sh"
 
     worklist_init
-    trap 'worklist_cleanup' EXIT
+    pandoc_pool_start
+    trap 'worklist_cleanup; pandoc_pool_stop' EXIT
     run_convert_mode "$TARGET"
     if [ -n "$TARGET_JSON" ]; then
       # When a JSON report was given as --target, update it in-place after
@@ -186,12 +187,11 @@ case "$MODE" in
       JSON_OUTPUT_FILE="$TARGET_JSON"
       export JSON_OUTPUT_FILE
       worklist_cleanup
-      trap - EXIT
+      trap 'pandoc_pool_stop' EXIT
       run_validate_mode ""
     else
-      worklist_for_each_page_dir validate_page_dir
+      worklist_for_each_page_dir_parallel validate_page_dir
       worklist_cleanup
-      trap - EXIT
     fi
   ;;
   validate)
@@ -209,6 +209,8 @@ case "$MODE" in
       export JSON_OUTPUT_FILE
       unset _conf_name
     fi
+    pandoc_pool_start
+    trap 'pandoc_pool_stop' EXIT
     run_validate_mode "$TARGET"
   ;;
   sync-assets)

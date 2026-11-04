@@ -1436,7 +1436,7 @@ thread_to_json() {
           | warcraft2_online_strip_bbc_font \
           | warcraft2_online_canonicalize_inline_tags \
           | MARKUP_CONTEXT="post $post_id" normalize_underline_to_bold_italic \
-          | pandoc --from=html --to=gfm --wrap=none \
+          | pandoc_convert html gfm \
           | warcraft2_online_post_markdown_fixes "$post_id")"
 
         content_media_json="$(printf '%s' "$markdown" | extract_content_media_json)"

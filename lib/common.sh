@@ -192,3 +192,110 @@ links = list(dict.fromkeys(
 json.dump({"images": images, "links": links}, sys.stdout, ensure_ascii=False)
 '
 }
+
+
+# --- Parallel page processing ------------------------------------------------
+
+# Number of pages processed at once by --convert/--validate.
+parallel_job_count() {
+  printf '%s' "${FORUM_JOBS:-$(nproc)}"
+}
+
+# Starts one long-lived pandoc worker per job slot (see lib/pandoc_worker.lua).
+# The FIFOs are held open read-write here, so a client never blocks on open.
+pandoc_pool_start() {
+  local slot jobs
+  [ -z "${PANDOC_POOL_DIR:-}" ] || return 0
+  jobs="$(parallel_job_count)"
+  PANDOC_POOL_DIR="$(mktemp -d)"
+  PANDOC_POOL_PIDS=()
+  PANDOC_POOL_FDS=()
+  export PANDOC_POOL_DIR
+  for ((slot = 0; slot < jobs; slot++)); do
+    mkdir "$PANDOC_POOL_DIR/$slot"
+    mkfifo "$PANDOC_POOL_DIR/$slot/in" "$PANDOC_POOL_DIR/$slot/out"
+    exec {_pp_in}<>"$PANDOC_POOL_DIR/$slot/in" {_pp_out}<>"$PANDOC_POOL_DIR/$slot/out"
+    PANDOC_POOL_FDS+=("$_pp_in" "$_pp_out")
+    # TMPDIR: each start of `pandoc lua` leaves an empty history file behind.
+    TMPDIR="$PANDOC_POOL_DIR" pandoc lua ./lib/pandoc_worker.lua \
+      <"$PANDOC_POOL_DIR/$slot/in" >"$PANDOC_POOL_DIR/$slot/out" 2>/dev/null {_pp_in}<&- {_pp_out}<&- &
+    PANDOC_POOL_PIDS+=("$!")
+  done
+}
+
+pandoc_pool_stop() {
+  local fd
+  [ -n "${PANDOC_POOL_DIR:-}" ] || return 0
+  kill "${PANDOC_POOL_PIDS[@]}" 2>/dev/null || true
+  wait "${PANDOC_POOL_PIDS[@]}" 2>/dev/null || true
+  for fd in "${PANDOC_POOL_FDS[@]}"; do exec {fd}>&-; done
+  rm -rf "$PANDOC_POOL_DIR"
+  PANDOC_POOL_DIR=""
+}
+
+# Same as `pandoc --from=$1 --to=$2 --wrap=none`, stdin to stdout, through this
+# job slot's worker when there is one and the real CLI otherwise. A worker that
+# does not answer is marked dead, so the slot uses the CLI from then on.
+pandoc_convert() {
+  local from="$1" to="$2" slot_dir status=""
+  if [ -z "${PANDOC_POOL_DIR:-}" ] || [ -z "${PANDOC_SLOT:-}" ] \
+     || [ -e "$PANDOC_POOL_DIR/$PANDOC_SLOT/dead" ]; then
+    pandoc --from="$from" --to="$to" --wrap=none
+    return
+  fi
+  slot_dir="$PANDOC_POOL_DIR/$PANDOC_SLOT"
+  cat > "$slot_dir/req.in"
+  printf '%s\t%s\t%s\t%s\n' "$from" "$to" "$slot_dir/req.in" "$slot_dir/req.out" > "$slot_dir/in"
+  if ! IFS= read -r -t 300 status < "$slot_dir/out"; then
+    : > "$slot_dir/dead"
+  fi
+  if [ "$status" = "OK" ]; then
+    cat "$slot_dir/req.out"
+  else
+    pandoc --from="$from" --to="$to" --wrap=none < "$slot_dir/req.in"
+  fi
+}
+
+# Runs `$1 <item>` in up to parallel_job_count background jobs, for each
+# NUL-separated item in the file $2, giving each job a free PANDOC_SLOT.
+# $3 is "stop" to behave like a `set -e` loop (errexit stays on in the job and
+# the first failure stops launching more), or "continue" to run every item with
+# errexit off. Returns non-zero if any job failed. Do not call this for "stop"
+# as part of an `||`/`if` condition: bash then ignores errexit in the jobs too.
+parallel_for_each() {
+  local callback="$1" list_file="$2" on_failure="$3"
+  local jobs running=0 failed=0 item slot done_pid rc
+  local -a free_slots=()
+  local -A slot_of_pid=()
+
+  jobs="$(parallel_job_count)"
+  for ((slot = jobs - 1; slot >= 0; slot--)); do free_slots+=("$slot"); done
+
+  while IFS= read -r -d '' item; do
+    if [ "$running" -ge "$jobs" ]; then
+      rc=0; wait -n -p done_pid "${!slot_of_pid[@]}" || rc=$?
+      [ "$rc" -eq 0 ] || failed=1
+      free_slots+=("${slot_of_pid[$done_pid]}")
+      unset "slot_of_pid[$done_pid]"
+      running=$((running - 1))
+      [ "$failed" -eq 0 ] || [ "$on_failure" != "stop" ] || break
+    fi
+    slot="${free_slots[-1]}"
+    unset 'free_slots[-1]'
+    if [ "$on_failure" = "stop" ]; then
+      ( export PANDOC_SLOT="$slot"; "$callback" "$item" ) </dev/null &
+    else
+      ( set +e; export PANDOC_SLOT="$slot"; "$callback" "$item"; exit $? ) </dev/null &
+    fi
+    slot_of_pid[$!]="$slot"
+    running=$((running + 1))
+  done < "$list_file"
+
+  while [ "$running" -gt 0 ]; do
+    rc=0; wait -n -p done_pid "${!slot_of_pid[@]}" || rc=$?
+    [ "$rc" -eq 0 ] || failed=1
+    unset "slot_of_pid[$done_pid]"
+    running=$((running - 1))
+  done
+  return "$failed"
+}
