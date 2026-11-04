@@ -878,6 +878,108 @@ sys.stdout.write("".join(out))
 '
 }
 
+# Strip <a> attributes that GFM cannot represent, applied before pandoc. Pandoc
+# keeps an anchor as raw HTML when it carries any of these, so BBVideo links
+# (class="bbvideo" target rel) and quoted-post back-links (aria-label
+# data-post-id onclick) are reduced to plain href anchors, which pandoc emits
+# as ordinary Markdown links. Newer back-links show an icon instead of the
+# older "↑" text. It is an <i> with attributes, which
+# normalize_underline_to_bold_italic leaves unclosed, turning the rest of the
+# post italic and losing the link, so it is swapped for "↑".
+campaigncreations_strip_anchor_attrs() {
+  LC_ALL=C perl -0pe '
+    s{(<a\b[^>]*>)}{ my $t=$1; $t =~ s/\s+(?:class="bbvideo"|target="_blank"|rel="noreferrer"|aria-label="[^"]*"|data-post-id="[^"]*"|onclick="if\(document\.getElementById[^"]*")//g; $t }gse;
+    s{<i class="icon fa-arrow-circle-up fa-fw" aria-hidden="true"></i></a>}{↑</a>}g;
+  '
+}
+
+# Per-post removal of the draggable attribute from twemoji <img> tags,
+# applied before pandoc. Like class/width/height (see
+# campaigncreations_normalize_img_attrs), it makes pandoc keep the <img> as
+# raw HTML instead of emitting ![alt](src).
+campaigncreations_strip_img_draggable() {
+  local post_id="$1"
+  case "$post_id" in
+    1870|54717|66544|66604|66839|66971|68955|68987)
+      LC_ALL=C perl -0pe 's{(<img\b[^>]*>)}{ my $t=$1; $t =~ s/\s+draggable="[^"]*"//g; $t }gse'
+    ;;
+    *)  cat ;;
+  esac
+}
+
+# Per-post protection of literal backslashes, applied before pandoc. Pandoc's
+# gfm writer drops a punctuation character that directly follows a backslash
+# in text ("File\*.MPQ" becomes "File\\.MPQ"), losing it from the markdown. An
+# empty span keeps the two apart and leaves no trace in the output. Tags are
+# matched first so backslashes inside attribute values are left alone.
+campaigncreations_protect_backslash_punctuation() {
+  local post_id="$1"
+  case "$post_id" in
+    918|1554|1625|4980|5710|9402|9403|9529|9838|9980|10260|10972|10981|10982|10983|10988|\
+    14464|14751|17485|18343|18637|18985|19539|19563|20508|23968|26618|26629|28375|30131|\
+    33286|33288|33630|33921|34394|36758|37602|44492|45396|46202|50972|55015|59562|61916|\
+    62684|64290|66441)
+      LC_ALL=C perl -0pe 's{(<[^>]*>)|\\(?=[!-;=?-\@\[-`\{-~])}{ defined $1 ? $1 : "\\<span></span>" }ge'
+    ;;
+    *)  cat ;;
+  esac
+}
+
+# Per-post escaping of typed list markers, applied after pandoc. In the listed
+# posts "1) foo" / "1. foo" at the start of a line is text the author typed
+# between <br>s, but the gfm reader takes it for a real ordered list and
+# renumbers or merges it. "1\) foo" keeps the author's own number; fenced code
+# is left alone.
+campaigncreations_escape_typed_list_markers() {
+  local post_id="$1"
+  case "$post_id" in
+    3945|4980|6785|6829|8050|8725|9226|9812|16689|17045|19393|21184|22619|24561|25170|27015|\
+    29036|29276|29362|29709|30797|31206|33286|34402|35259|35284|35568|35656|37602|40410|\
+    40448|40457|41760|44907|44950|45105|47272|50266|51783|54830|55468|55575|56078|56205|\
+    56306|56696|57902|57916|57956|57976|60516|60587|61040|66373)
+      perl -pe '
+        if (/^(?:> )*```/) { $fence = !$fence; }
+        s/^((?:> ?)*)([0-9]+)([.)])(?=[ \t\xc2])/$1$2\\$3/ unless $fence;
+      '
+    ;;
+    *)  cat ;;
+  esac
+}
+
+# Per-post removal of escapes inside URL-like link text, applied after pandoc.
+# The gfm reader auto-links the bare URL inside "[http://a\_b](...)" before it
+# handles the escape, so a literal backslash would show up in the link text.
+# The same goes for a bare "www.…" hostname followed by an escaped backtick.
+campaigncreations_unescape_url_text() {
+  local post_id="$1"
+  case "$post_id" in
+    5232|5239|6576|6908|7610|13449|13450|13459|13784|15310|15312|19820|21316|21673|23865|\
+    29228|29692|29693|43344|45006|48409|52076|55241|55355|56404|56414|56436|56821|57219|\
+    60188|61054|61762|62299|64161|64339|65427|66648)
+      perl -pe '
+        s{\[((?:https?://|www\.)[^\]\n]*)\]\(}{ my $t=$1; $t =~ s/\\([_*~])/$1/g; "[$t](" }ge;
+        s{(?<![\[(/])\b((?:https?://|www\.)\S*)}{ my $t=$1; $t =~ s/\\([_*~`])/$1/g; $t }ge;
+      '
+    ;;
+    *)  cat ;;
+  esac
+}
+
+# Per-post rewrite of literal angle-bracket text, applied after pandoc. The
+# author typed text such as "<Actor>", which pandoc escapes as "\<Actor\>";
+# that still reads as a stray tag. "&lt;" renders to the same "<" without
+# changing the author's text.
+campaigncreations_entity_escape_angle_text() {
+  local post_id="$1"
+  case "$post_id" in
+    46162|46337|47378|48636|48966|49297|50401|52414|55313|55651|60372|61643|62258|64788|\
+    64789|68654)
+      sed -E 's#\\<([A-Za-z/])#\&lt;\1#g'
+    ;;
+    *)  cat ;;
+  esac
+}
+
 # Pipeline filter applied after pandoc on each post's markdown. Promotes
 # <div class="codebox"> blocks into triple-backtick fenced blocks, then
 # rewrites GFM autolinks (<URL> and <email>) to explicit [URL](URL) /
@@ -1007,11 +1109,20 @@ campaigncreations_post_markdown_fixes() {
             # so it survives as a literal "-" in plain text.
             sed 's/^-[[:space:]]*$/\\-/'
           ;;
+          55183)
+            # The trailing "--" signature line directly follows a hard
+            # break, so the gfm reader would take it as a setext heading
+            # underline and drop it. Escape it to keep it as literal text.
+            sed 's/^--$/\\-\\-/'
+          ;;
           *)
             cat
           ;;
         esac
-      }
+      } \
+    | campaigncreations_escape_typed_list_markers "$post_id" \
+    | campaigncreations_unescape_url_text "$post_id" \
+    | campaigncreations_entity_escape_angle_text "$post_id"
 }
 
 parse_poll() {
@@ -1288,8 +1399,11 @@ thread_to_json() {
           | campaigncreations_strip_inline_attachments \
           | campaigncreations_strip_blockquote_div_wrapper \
           | sed 's/ class="postlink"//g' \
+          | campaigncreations_strip_anchor_attrs \
+          | campaigncreations_protect_backslash_punctuation "$post_id" \
           | campaigncreations_normalize_schemeless_links \
           | campaigncreations_normalize_img_attrs \
+          | campaigncreations_strip_img_draggable "$post_id" \
           | campaigncreations_canonicalize_inline_tags \
           | MARKUP_CONTEXT="post $post_id" normalize_underline_to_bold_italic \
           | pandoc --from=html --to=gfm --wrap=none \

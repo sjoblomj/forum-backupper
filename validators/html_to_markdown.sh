@@ -7,6 +7,18 @@ validator_prepare_html_for_post() {
   validator_prepare_html_for_post_default "$@"
 }
 
+# Adapter hook: succeeds for a post known to be empty on the forum itself.
+# validate_page_json_file still requires both its HTML and markdown to be blank.
+validator_post_may_be_empty() {
+  return 1
+}
+
+# Adapter hook: succeeds for a page.json known to have no posts, such as a
+# forum error page saved in place of a thread.
+validator_page_may_have_no_posts() {
+  return 1
+}
+
 validate_html_to_markdown_files() {
   local html_file="$1"
   local markdown_file="$2"
@@ -292,6 +304,11 @@ validate_page_json_file() {
     orig="$(printf '%s' "$row" | jq -r '.orig')"
     markdown="$(printf '%s' "$row" | jq -r '.markdown')"
 
+    if validator_post_may_be_empty "$post_id" \
+      && [ -z "${orig//[[:space:]]/}" ] && [ -z "${markdown//[[:space:]]/}" ]; then
+      continue
+    fi
+
     _hf="$(mktemp)" _mf="$(mktemp)"
     printf '%s' "$orig" | validator_prepare_html_for_post "$post_id" > "$_hf"
     printf '%s' "$markdown" > "$_mf"
@@ -304,7 +321,7 @@ validate_page_json_file() {
   done < "$rows_file"
   rm -f "$rows_file"
 
-  [ "$post_count" -gt 0 ] || {
+  [ "$post_count" -gt 0 ] || validator_page_may_have_no_posts "$json_file" || {
     echo "No posts found in $json_file" >&2
     return 1
   }

@@ -1,10 +1,30 @@
+validator_post_may_be_empty() {
+  case "$1" in
+    # The post's content div is empty on the forum itself.
+    7565) return 0 ;;
+    *)    return 1 ;;
+  esac
+}
+
+validator_page_may_have_no_posts() {
+  case "$1" in
+    # These board listings have an entry for thread ID 0, but the page saved
+    # for it is the forum's "The requested topic does not exist." message.
+    */"4 - StarCraft Discussion/0 - Thread-0/1/page.json"|\
+    */"47 - StarCraft Mini-Campaign Contest/0 - Thread-0/1/page.json")
+      return 0
+    ;;
+    *)  return 1 ;;
+  esac
+}
+
 validator_prepare_html_for_post() {
   local post_id="$1"
 
   case "$post_id" in
     # Add validation-only overrides here when raw .content.orig text would
     # otherwise fail validation even though the produced markdown is acceptable.
-    25262)
+    25262|51319)
       validator_prepare_html_for_post_default "$post_id" \
         | sed -e 's|italic underline|bold italic|'
     ;;
