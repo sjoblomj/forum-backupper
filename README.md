@@ -125,6 +125,8 @@ BOARDS="13 15 14 41 8 9 10 11"
 OUTPUT_DIR="./backup/staredit"
 ```
 
+Set `ASSET_FETCH_TIMEOUT` to limit how many seconds one asset request may take, retries included. Without it, direct downloads have no overall limit and Wayback Machine downloads are limited to 60 seconds per attempt. A low value can cut off large attachments.
+
 ## Writing an adapter
 
 An adapter is a shell script placed in `adapters/<name>.sh`. It must implement the following functions for sync:

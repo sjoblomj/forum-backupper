@@ -18,7 +18,7 @@ trap cleanup EXIT HUP INT TERM
 
 port_file="$tmp_dir/server.port"
 python3 - "$port_file" <<'PY' &
-import base64, http.server, pathlib, socketserver, sys, urllib.parse
+import base64, http.server, pathlib, socketserver, sys, time, urllib.parse
 
 port_path = pathlib.Path(sys.argv[1])
 PNG = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aF9sAAAAASUVORK5CYII=")
@@ -39,6 +39,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.send_response(200); self.send_header("Content-Type", "image/gif"); self.end_headers(); self.wfile.write(GIF); return
         if parsed.path == "/skins/ranks/3/3.png":
             self.send_response(200); self.send_header("Content-Type", "image/png"); self.end_headers(); self.wfile.write(PNG); return
+        if parsed.path == "/slow.png":
+            time.sleep(6); self.send_response(200); self.end_headers(); self.wfile.write(PNG); return
         if parsed.path == "/files/report.txt":
             self.send_response(200); self.send_header("Content-Type", "text/plain"); self.end_headers(); self.wfile.write(b"report-body\n"); return
         self.send_response(404); self.end_headers()
@@ -46,7 +48,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
 
-with socketserver.TCPServer(("127.0.0.1", 0), Handler) as httpd:
+with socketserver.ThreadingTCPServer(("127.0.0.1", 0), Handler) as httpd:
     port_path.write_text(str(httpd.server_address[1]), encoding="utf-8")
     httpd.serve_forever()
 PY
@@ -169,6 +171,26 @@ EOF
   printf '%s\n' "$dests" | grep -Fx "$wb_topic/2/7-b.zip" >/dev/null
   printf '%s\n' "$dests" | grep -Fx "$wb_topic/9_10/$(asset_post_local_filename 9 image http://example.com/c.png)" >/dev/null
   printf '%s\n' "$dests" | grep -Fx "$wb_topic/$(asset_post_local_filename 11 image http://example.com/d.png)" >/dev/null
+)
+
+# ASSET_FETCH_TIMEOUT caps a direct download, retries included. Without
+# the retry limit, curl's retries would take this well past 3 seconds.
+(
+  ASSET_LOG_FILE="$tmp_dir/timeout.log"
+  slow_dest="$tmp_dir/slow/slow.png"
+  started=$SECONDS
+  ASSET_FETCH_TIMEOUT=1 asset_download_if_missing "http://127.0.0.1:$PORT/slow.png" "$slow_dest" 1 page.json 1 2>/dev/null
+  [ $((SECONDS - started)) -lt 3 ]
+  [ ! -e "$slow_dest" ]
+  grep -F "/slow.png" "$ASSET_LOG_FILE" >/dev/null
+)
+
+# Without ASSET_FETCH_TIMEOUT the same request has no overall limit.
+(
+  slow_dest="$tmp_dir/slow/unlimited.png"
+  unset ASSET_FETCH_TIMEOUT
+  asset_download_if_missing "http://127.0.0.1:$PORT/slow.png" "$slow_dest" 1 page.json 1 >/dev/null
+  [ -f "$slow_dest" ]
 )
 
 [ "$(jq -r '.posts[0].content.attachments[0].filename_disk' "$page_dir/page.json")" = "$legacy_attachment_name" ]

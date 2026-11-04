@@ -222,6 +222,9 @@ asset_log_http_failure() {
     >> "$ASSET_LOG_FILE"
 }
 
+# ASSET_FETCH_TIMEOUT (optional, from the config) caps each asset request
+# in seconds, retries included. Unset, direct downloads have no overall
+# limit and Wayback ones use WAYBACK_FETCH_TIMEOUT (default 60).
 asset_download_if_missing() {
   local source_url="$1" destination_path="$2" expects_image="$3" json_file="$4" post_id="$5"
   local tmp_file err_file meta http_code err_text
@@ -231,7 +234,9 @@ asset_download_if_missing() {
   ensure_dir "$(dirname "$destination_path")"
   tmp_file="$(mktemp)"
   err_file="$(mktemp)"
+  # shellcheck disable=SC2086 # Word splitting is what expands the flags.
   if ! meta="$(curl -sS -L --retry 3 --retry-connrefused --connect-timeout 15 \
+      ${ASSET_FETCH_TIMEOUT:+--max-time "$ASSET_FETCH_TIMEOUT" --retry-max-time "$ASSET_FETCH_TIMEOUT"} \
       -o "$tmp_file" -w '%{http_code}|%{content_type}' "$source_url" 2>"$err_file")"; then
     err_text="$(cat "$err_file")"
     asset_warn red "failed to download $source_url: $err_text"
@@ -304,7 +309,9 @@ asset_wayback_download_if_missing() {
     wb_url="https://web.archive.org/web/${ts}id_/${source_url}"
     http_code="$(curl -sS -L --retry 1 --retry-connrefused --connect-timeout 15 \
       -o "$body_file" -w '%{http_code}' \
-      --max-time "${WAYBACK_FETCH_TIMEOUT:-60}" "$wb_url" 2>/dev/null || echo 0)"
+      --max-time "${ASSET_FETCH_TIMEOUT:-${WAYBACK_FETCH_TIMEOUT:-60}}" \
+      ${ASSET_FETCH_TIMEOUT:+--retry-max-time "$ASSET_FETCH_TIMEOUT"} \
+      "$wb_url" 2>/dev/null || echo 0)"
     [ "$http_code" = "200" ] || { sleep "$delay"; continue; }
     h="$(sha256sum "$body_file" | awk '{print $1}')"
     case " $unique_hashes " in
