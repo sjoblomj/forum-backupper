@@ -289,6 +289,107 @@ sys.stdout.write(result)
 '
 }
 
+# tidy_emphasis_tags
+#   Reads HTML on stdin with canonical <b>, <i>, <u> tags and writes it to
+#   stdout with those tags cleaned up. It does not change what the post looks
+#   like, only the shapes that GFM cannot express:
+#     - Cross-closed tags are put in order (<u><b>x</u></b> -> <u><b>x</b></u>),
+#       and closing tags with nothing to close are dropped.
+#     - A tag inside another tag of the same kind is removed, as it adds nothing
+#       (<b>[<b>Q</b>]</b> -> <b>[Q]</b>).
+#     - Line breaks at the very start or end of a tag move outside of it
+#       (<u><b><br />x</b></u> -> <br /><u><b>x</b></u>). Emphasis markers next
+#       to a line break are not valid GFM: pandoc writes <b>x<br /></b> as **x\**.
+#     - Tags left empty by this are removed.
+tidy_emphasis_tags() {
+  perl -0777 -pe '
+    my (@open, %depth);
+    s{<(/?)([bui])>}{
+      my ($is_close, $tag) = ($1, $2);
+      my $out = "<$is_close$tag>";
+      if (!$is_close) {
+        push @open, $tag;
+      } elsif (!grep { $_ eq $tag } @open) {
+        $out = "";
+      } else {
+        my @reopen;
+        push @reopen, pop @open while $open[-1] ne $tag;
+        pop @open;
+        $out = join("", map { "</$_>" } @reopen) . "</$tag>";
+        for my $t (reverse @reopen) { push @open, $t; $out .= "<$t>"; }
+      }
+      $out;
+    }ge;
+
+    s{<(/?)([bui])>}{
+      my ($is_close, $tag) = ($1, $2);
+      $is_close ? (--$depth{$tag} ? "" : "</$tag>")
+                : ($depth{$tag}++ ? "" : "<$tag>");
+    }ge;
+
+    my $br = qr{<br[^>]*>};
+    1 while s{<([bui])>(\s*$br(?:\s|$br)*)}{$2<$1>}g
+          | s{((?:\s|$br)*$br\s*)</([bui])>}{</$2>$1}g
+          | s{<([bui])>\s*</\1>}{}g;
+  '
+}
+
+# split_underline_at_line_breaks
+#   Reads HTML on stdin and closes and reopens each <u> around every <br> inside
+#   it, along with any tags nested in the <u>:
+#     <u><b>x<br />y</b></u> -> <u><b>x</b></u><br /><u><b>y</b></u>
+#   Each line then fits normalize_underline_to_bold_italic, which leaves a <u>
+#   that crosses a <br> unchanged. Expects the output of tidy_emphasis_tags.
+split_underline_at_line_breaks() {
+  perl -0777 -pe '
+    my @open;
+    s{<(/?)([bui])>|(<br[^>]*>)}{
+      my ($is_close, $tag, $br) = ($1, $2, $3);
+      my $out;
+      if (defined $br) {
+        $out = $br;
+        if (grep { $_ eq "u" } @open) {
+          my @reopen;
+          while (@open) {
+            my $t = pop @open;
+            push @reopen, $t;
+            last if $t eq "u";
+          }
+          $out = join("", map { "</$_>" } @reopen) . $br
+               . join("", map { "<$_>" } reverse @reopen);
+          push @open, reverse @reopen;
+        }
+      } else {
+        if ($is_close) { pop @open } else { push @open, $tag }
+        $out = "<$is_close$tag>";
+      }
+      $out;
+    }ge;
+    1 while s{<([bui])>\s*</\1>}{}g;
+  '
+}
+
+# strip_link_image_attrs
+#   Reads HTML on stdin and removes every attribute that Markdown cannot express
+#   from <a> and <img> tags: only href and title stay on <a>, and src, alt and
+#   title on <img>. Pandoc keeps a tag with any other attribute as raw HTML, which
+#   also keeps it out of the lists from extract_content_media_json. A tag whose
+#   quotes do not pair up, such as a link pasted into a src value, is not touched.
+strip_link_image_attrs() {
+  perl -0777 -pe '
+    s{<(a|img)\b((?:[^<>"\x27]|"[^"]*"|\x27[^\x27]*\x27)*)>}{
+      my ($tag, $attrs) = ($1, $2);
+      my $keep = lc($tag) eq "a" ? qr/^(?:href|title)$/i : qr/^(?:src|alt|title)$/i;
+      my $out = "<$tag";
+      while ($attrs =~ /([a-zA-Z][\w-]*)\s*=\s*("[^"]*"|\x27[^\x27]*\x27|[^\s"\x27]+)/g) {
+        my ($name, $value) = ($1, $2);
+        $out .= " $name=$value" if $name =~ $keep;
+      }
+      $out . (lc($tag) eq "img" ? " />" : ">");
+    }gie;
+  '
+}
+
 # Reads Markdown on stdin and writes it to stdout with a blank line
 # inserted wherever a blockquote-quoted line ("> ...") is directly
 # followed by a non-quoted, non-blank line.

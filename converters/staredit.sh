@@ -301,6 +301,12 @@ staredit_pre_markdown_fixes() {
           -e "s|<img src|<br /><img src|g" \
           -e "s|\t*\([0-9]*\): |\1. |g"
     ;;
+    184967)
+      sed -e "s|<u><br />If this post is too aggressive\([^<]*\)</u>|<br /><i>If this post is too aggressive\1</i>|"
+    ;;
+    245020)
+      sed -e 's|<b><ul class="bbcode"><li>Wing_Zero|<ul class="bbcode"><li>Wing_Zero|'
+    ;;
     *)  cat ;;
   esac
 }
@@ -1032,6 +1038,7 @@ thread_to_json() {
         markdown="$(printf '%s' "$content" \
           | staredit_normalize_markdown_bytes \
           | staredit_pre_markdown_fixes "$post_id" \
+          | unescape_html_tag_quotes \
           | staredit_strip_centering_divs \
           | staredit_expand_encase_boxes \
           | staredit_expand_trigger_boxes \
@@ -1048,15 +1055,18 @@ thread_to_json() {
                 -e 's|<div class="quote_titleBox"><div class="quote_title"><div class="quote_nameBox"><div class="quote_name">Quote</div></div></div></div>|<p><em>Quote</em></p>|g' \
                 -e 's|<iframe class=\"youtube-player\" type=\"text/html\" width=\"[0-9]*\" height=\"[0-9]*\" src=\"https*\:\/\/www.youtube.com/embed/\([^"]*\)\" frameborder=\"[0-9]*\"></iframe>|<a href="https://www.youtube.com/watch?v=\1">YouTube</a>|g' \
           | staredit_canonicalize_inline_tags \
+          | tidy_emphasis_tags \
           | sed -e 's|<br /><u>\([^<]*\)</u><br />|<br /><h2>\1</h2>|g' \
                 -e 's|<br /><b><u>\([^<]*\)</u></b><br />|<br /><h2>\1</h2>|g' \
                 -e 's|<br /><u><b>\([^<]*\)</b></u><br />|<br /><h2>\1</h2>|g' \
                 -e 's|<br /><b><u>\([^<]*\)</b></u><br />|<br /><h2>\1</h2>|g' \
                 -e 's|<br /><u><b>\([^<]*\)</u></b><br />|<br /><h2>\1</h2>|g' \
+          | split_underline_at_line_breaks \
           | MARKUP_CONTEXT="post $post_id" normalize_underline_to_bold_italic \
           | sed -e 's|<div class="quote_box">|<blockquote>|g' \
                 -e 's|<div class="quote_content">||g' \
                 -e 's|</div></div>|</blockquote>|g' \
+          | strip_link_image_attrs \
           | pandoc_convert html gfm \
           | staredit_post_markdown_fixes \
           | sed 's|<\(https\?://[^>]*\)>|[\1](\1)|g')"

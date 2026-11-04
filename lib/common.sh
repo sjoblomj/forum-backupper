@@ -194,6 +194,15 @@ json.dump({"images": images, "links": links}, sys.stdout, ensure_ascii=False)
 }
 
 
+# Removes the backslashes in front of quotes inside HTML tags on stdin. Some
+# forums stored posts with their tag quotes escaped, one more level for each time
+# the post was quoted (<img src=\"x\\">), or with a stray backslash before a
+# closing quote (<a href="x\">). Browsers cope, but pandoc reads the backslashes
+# as part of the URLs. Only tags are changed, not the text of the post.
+unescape_html_tag_quotes() {
+  perl -0777 -pe 's{<[a-zA-Z][^<>]*\\[^<>]*>}{ (my $tag = $&) =~ s/\\+(["\x27])/$1/g; $tag }ge'
+}
+
 # --- Parallel page processing ------------------------------------------------
 
 # Number of pages processed at once by --convert/--validate.

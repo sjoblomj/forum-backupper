@@ -15,6 +15,11 @@ validator_prepare_html_for_post() {
       validator_prepare_html_for_post_default "$post_id"
     ;;
   esac \
+  | unescape_html_tag_quotes \
   | sed 's|<img[^>]*src="/skins/ranks/[^"]*"[^>]*>||g' \
-  | sed 's|<a  class="member" href="/profile/[^"]*"[^>]*>|<a>|g'
+  | sed -e 's|<a  class="member" href="/profile/[^"]*"[^>]*>|<a>|g' \
+        -e 's|<a [^>]*href="javascript:load_ajax([^"]*"[^>]*>|<a>|g' \
+        -e 's|<img class="col_icon_small"[^>]*>||g' \
+        -e 's|\(<div class="collapse"[^>]*>\)Collapse Box<|\1<|g' \
+        -e 's|<div class="codeboxheader">Code</div>||g'
 }
