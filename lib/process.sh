@@ -168,7 +168,9 @@ run_convert_mode() {
 
   local list_file
   list_file="$(mktemp -p "${PANDOC_POOL_DIR:-${TMPDIR:-/tmp}}")"
+  printf 'Scanning %s for pages...\n' "$scan_root"
   find "$scan_root" -type f -name 'page.html' -printf '%h\0' > "$list_file"
+  printf 'Found %s pages\n' "$(tr -cd '\0' < "$list_file" | wc -c)"
   parallel_for_each convert_page_dir "$list_file" stop
   rm -f "$list_file"
 }
