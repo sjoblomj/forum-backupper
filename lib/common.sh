@@ -234,6 +234,9 @@ pandoc_pool_start() {
 
 pandoc_pool_stop() {
   local fd
+  # The jobs go first: one left running would wait on a worker that is gone, and
+  # then write its page from a pool directory that is gone too.
+  parallel_jobs_stop
   [ -n "${PANDOC_POOL_DIR:-}" ] || return 0
   kill "${PANDOC_POOL_PIDS[@]}" 2>/dev/null || true
   wait "${PANDOC_POOL_PIDS[@]}" 2>/dev/null || true
@@ -242,27 +245,65 @@ pandoc_pool_stop() {
   PANDOC_POOL_DIR=""
 }
 
+# Reports a conversion that produced no usable output. The callers run this at
+# the middle of a pipeline, where the exit status is lost, so it is also recorded
+# in $PANDOC_FAILURE_FILE for convert_page_dir to find.
+pandoc_convert_failed() {
+  printf 'pandoc_convert: %s\n' "$1" >&2
+  [ -z "${PANDOC_FAILURE_FILE:-}" ] || printf '%s\n' "$1" >> "$PANDOC_FAILURE_FILE"
+  return 1
+}
+
 # Same as `pandoc --from=$1 --to=$2 --wrap=none`, stdin to stdout, through this
 # job slot's worker when there is one and the real CLI otherwise. A worker that
-# does not answer is marked dead, so the slot uses the CLI from then on.
+# does not answer is marked dead, so the slot uses the CLI from then on. Returns
+# non-zero, without output, if neither of them could convert the input.
 pandoc_convert() {
   local from="$1" to="$2" slot_dir status=""
   if [ -z "${PANDOC_POOL_DIR:-}" ] || [ -z "${PANDOC_SLOT:-}" ] \
      || [ -e "$PANDOC_POOL_DIR/$PANDOC_SLOT/dead" ]; then
-    pandoc --from="$from" --to="$to" --wrap=none
+    pandoc --from="$from" --to="$to" --wrap=none \
+      || pandoc_convert_failed "pandoc failed (exit $?)"
     return
   fi
   slot_dir="$PANDOC_POOL_DIR/$PANDOC_SLOT"
-  cat > "$slot_dir/req.in"
-  printf '%s\t%s\t%s\t%s\n' "$from" "$to" "$slot_dir/req.in" "$slot_dir/req.out" > "$slot_dir/in"
-  if ! IFS= read -r -t 300 status < "$slot_dir/out"; then
-    : > "$slot_dir/dead"
+  if ! { cat > "$slot_dir/req.in"; } 2>/dev/null; then
+    cat > /dev/null # The writer upstream should not die of a broken pipe.
+    pandoc_convert_failed "pandoc pool directory is gone: $slot_dir"
+    return
+  fi
+  if ! { printf '%s\t%s\t%s\t%s\n' "$from" "$to" "$slot_dir/req.in" "$slot_dir/req.out" > "$slot_dir/in"; } 2>/dev/null; then
+    pandoc_convert_failed "pandoc pool directory is gone: $slot_dir"
+    return
+  fi
+  if ! { IFS= read -r -t 300 status < "$slot_dir/out"; } 2>/dev/null; then
+    { : > "$slot_dir/dead"; } 2>/dev/null || true
   fi
   if [ "$status" = "OK" ]; then
     cat "$slot_dir/req.out"
+  elif [ -f "$slot_dir/req.in" ]; then
+    pandoc --from="$from" --to="$to" --wrap=none < "$slot_dir/req.in" \
+      || pandoc_convert_failed "pandoc failed (exit $?)"
   else
-    pandoc --from="$from" --to="$to" --wrap=none < "$slot_dir/req.in"
+    pandoc_convert_failed "pandoc pool directory is gone: $slot_dir"
   fi
+}
+
+# The running parallel_for_each jobs, as PID -> job slot. Global so that
+# parallel_jobs_stop can reach them from an exit trap.
+declare -gA PARALLEL_JOB_SLOTS=()
+
+# Kills every running parallel_for_each job and waits for it. Each job is its own
+# process group, so this also reaches the subshells and pipelines inside it.
+parallel_jobs_stop() {
+  local pid
+  for pid in "${!PARALLEL_JOB_SLOTS[@]}"; do
+    kill -TERM -- "-$pid" 2>/dev/null || true
+  done
+  for pid in "${!PARALLEL_JOB_SLOTS[@]}"; do
+    wait "$pid" 2>/dev/null || true
+    unset "PARALLEL_JOB_SLOTS[$pid]"
+  done
 }
 
 # Runs `$1 <item>` in up to parallel_job_count background jobs, for each
@@ -271,39 +312,42 @@ pandoc_convert() {
 # the first failure stops launching more), or "continue" to run every item with
 # errexit off. Returns non-zero if any job failed. Do not call this for "stop"
 # as part of an `||`/`if` condition: bash then ignores errexit in the jobs too.
+# Each job gets its own process group (set -m). Bash scripts start background jobs
+# with SIGINT ignored, so Ctrl-C does not stop them: parallel_jobs_stop has to.
 parallel_for_each() {
   local callback="$1" list_file="$2" on_failure="$3"
   local jobs running=0 failed=0 item slot done_pid rc
   local -a free_slots=()
-  local -A slot_of_pid=()
 
   jobs="$(parallel_job_count)"
   for ((slot = jobs - 1; slot >= 0; slot--)); do free_slots+=("$slot"); done
 
   while IFS= read -r -d '' item; do
     if [ "$running" -ge "$jobs" ]; then
-      rc=0; wait -n -p done_pid "${!slot_of_pid[@]}" || rc=$?
+      rc=0; wait -n -p done_pid "${!PARALLEL_JOB_SLOTS[@]}" || rc=$?
       [ "$rc" -eq 0 ] || failed=1
-      free_slots+=("${slot_of_pid[$done_pid]}")
-      unset "slot_of_pid[$done_pid]"
+      free_slots+=("${PARALLEL_JOB_SLOTS[$done_pid]}")
+      unset "PARALLEL_JOB_SLOTS[$done_pid]"
       running=$((running - 1))
       [ "$failed" -eq 0 ] || [ "$on_failure" != "stop" ] || break
     fi
     slot="${free_slots[-1]}"
     unset 'free_slots[-1]'
+    set -m
     if [ "$on_failure" = "stop" ]; then
       ( export PANDOC_SLOT="$slot"; "$callback" "$item" ) </dev/null &
     else
       ( set +e; export PANDOC_SLOT="$slot"; "$callback" "$item"; exit $? ) </dev/null &
     fi
-    slot_of_pid[$!]="$slot"
+    PARALLEL_JOB_SLOTS[$!]="$slot"
+    set +m
     running=$((running + 1))
   done < "$list_file"
 
   while [ "$running" -gt 0 ]; do
-    rc=0; wait -n -p done_pid "${!slot_of_pid[@]}" || rc=$?
+    rc=0; wait -n -p done_pid "${!PARALLEL_JOB_SLOTS[@]}" || rc=$?
     [ "$rc" -eq 0 ] || failed=1
-    unset "slot_of_pid[$done_pid]"
+    unset "PARALLEL_JOB_SLOTS[$done_pid]"
     running=$((running - 1))
   done
   return "$failed"

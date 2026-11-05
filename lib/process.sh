@@ -1,4 +1,9 @@
-convert_page_dir() {
+# Convert one page directory to page.json via the adapter's thread_to_json and
+# queue it for the later phases. Runs in a subshell of its own, for the cleanup
+# trap. The conversion goes via a temp file, so an existing page.json is either
+# replaced whole or, if the conversion or a pandoc_convert inside it failed, left
+# untouched along with the .metadata warnings. Exits non-zero in that case.
+convert_page_dir() (
   page_dir="$1"
   page_file="$page_dir/page.html"
 
@@ -20,13 +25,26 @@ convert_page_dir() {
   fetched_at="$(sync_meta_get_fetched_at "$metadata_path")"
 
   printf 'Converting %s\n' "$page_file"
+  tmp_file="$json_file.tmp.$$"
   warn_file="$(mktemp)"
-  thread_to_json "$(cat "$page_file")" "$thread_id" "$fetched_at" > "$json_file" 2>"$warn_file"
+  PANDOC_FAILURE_FILE="$(mktemp)"
+  export PANDOC_FAILURE_FILE
+  trap 'rm -f "$tmp_file" "$warn_file" "$PANDOC_FAILURE_FILE"' EXIT
+
+  # With errexit on a failure ends the subshell here; rc is for when it is off,
+  # which it is when the caller tests this function's status.
+  thread_to_json "$(cat "$page_file")" "$thread_id" "$fetched_at" > "$tmp_file" 2>"$warn_file"
+  rc=$?
   [ -s "$warn_file" ] && cat "$warn_file" >&2
+  if [ "$rc" -ne 0 ] || [ -s "$PANDOC_FAILURE_FILE" ]; then
+    printf 'Conversion failed, leaving %s as it was\n' "$json_file" >&2
+    exit 1
+  fi
+
+  mv "$tmp_file" "$json_file"
   sync_meta_set_warnings "$metadata_path" "$(cat "$warn_file")"
-  rm -f "$warn_file"
   worklist_add_page_dir "$page_dir"
-}
+)
 
 process_page_dir() {
   convert_page_dir "$1"
