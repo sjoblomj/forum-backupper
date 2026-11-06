@@ -16,39 +16,120 @@ cleanup() {
 }
 trap cleanup EXIT HUP INT TERM
 
+# The server logs each request as "<host header> <path>" and keeps the
+# highest number of requests it had in flight at once, per host and overall.
 port_file="$tmp_dir/server.port"
-python3 - "$port_file" <<'PY' &
-import base64, http.server, pathlib, socketserver, sys, time, urllib.parse
+requests="$tmp_dir/requests"
+in_flight="$tmp_dir/in_flight"
+python3 - "$port_file" "$requests" "$in_flight" <<'PY' &
+import base64, collections, http.server, json, pathlib, socketserver, sys, threading, time, urllib.parse
 
-port_path = pathlib.Path(sys.argv[1])
+port_path, requests_path, flight_path = map(pathlib.Path, sys.argv[1:4])
 PNG = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aF9sAAAAASUVORK5CYII=")
 GIF = base64.b64decode("R0lGODdhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==")
+lock = threading.Lock()
+current = collections.Counter()
+peak = collections.Counter()
+seen = collections.Counter()
 
 class Handler(http.server.BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.0"
+    done = staticmethod(lambda: None)
+
+    def reply(self, status, body=b"", ctype="image/png"):
+        self.send_response(status)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
     def do_GET(self):
-        parsed = urllib.parse.urlparse(self.path)
-        if parsed.path == "/images/picture.png":
-            self.send_response(200); self.send_header("Content-Type", "image/png"); self.end_headers(); self.wfile.write(PNG); return
-        if parsed.path == "/images/not-image.png":
-            self.send_response(200); self.send_header("Content-Type", "text/html"); self.end_headers(); self.wfile.write(b"<html>no image</html>"); return
-        if parsed.path == "/images/missing.png":
-            self.send_response(404); self.end_headers(); return
-        if parsed.path == "/uploads/avatars/6475.png":
-            self.send_response(200); self.send_header("Content-Type", "image/png"); self.end_headers(); self.wfile.write(PNG); return
-        if parsed.path == "/skins/global_images/smilies/smile.gif":
-            self.send_response(200); self.send_header("Content-Type", "image/gif"); self.end_headers(); self.wfile.write(GIF); return
-        if parsed.path == "/skins/ranks/3/3.png":
-            self.send_response(200); self.send_header("Content-Type", "image/png"); self.end_headers(); self.wfile.write(PNG); return
-        if parsed.path == "/slow.png":
-            time.sleep(6); self.send_response(200); self.end_headers(); self.wfile.write(PNG); return
-        if parsed.path == "/files/report.txt":
-            self.send_response(200); self.send_header("Content-Type", "text/plain"); self.end_headers(); self.wfile.write(b"report-body\n"); return
-        self.send_response(404); self.end_headers()
+        host = self.headers.get("Host", "").split(":")[0]
+        if self.path == "/reset-peaks":
+            with lock:
+                peak.clear()
+                flight_path.write_text(json.dumps(peak))
+            return self.reply(200)
+        with lock:
+            with requests_path.open("a") as f:
+                f.write("%s %s\n" % (host, self.path))
+            seen[self.path] += 1
+            current[host] += 1
+            current["*"] += 1
+            peak[host] = max(peak[host], current[host])
+            peak["*"] = max(peak["*"], current["*"])
+            flight_path.write_text(json.dumps(peak))
+        # A request counts as in flight until its reply starts, since the
+        # client may send its next one as soon as it has the reply.
+        self.done = lambda: None
+        def done():
+            with lock:
+                current[host] -= 1
+                current["*"] -= 1
+            self.done = lambda: None
+        self.done = done
+        try:
+            self.route(urllib.parse.urlparse(self.path))
+        finally:
+            self.done()
+
+    def send_response(self, *args, **kwargs):
+        self.done()
+        super().send_response(*args, **kwargs)
+
+    def route(self, parsed):
+        path = parsed.path
+        if path in ("/images/picture.png", "/uploads/avatars/6475.png",
+                    "/skins/ranks/3/3.png", "/shared.png"):
+            return self.reply(200, PNG)
+        if path == "/skins/global_images/smilies/smile.gif":
+            return self.reply(200, GIF, "image/gif")
+        if path == "/images/not-image.png":
+            return self.reply(200, b"<html>no image</html>", "text/html")
+        if path == "/files/report.txt":
+            return self.reply(200, b"report-body\n", "text/plain")
+        if path.startswith("/serial/"):
+            time.sleep(0.3)
+            return self.reply(200, PNG)
+        if path == "/flaky.png":
+            if seen[self.path] < 2:
+                return self.reply(503)
+            return self.reply(200, PNG)
+        if path == "/down.png":
+            return self.reply(503)
+        if path == "/slow.png":
+            time.sleep(4)
+            return self.reply(200, PNG)
+        if path == "/trickle.png":
+            # Headers and part of the body, then nothing for a long while.
+            self.send_response(200)
+            self.send_header("Content-Length", "100000")
+            self.end_headers()
+            self.wfile.write(PNG)
+            self.wfile.flush()
+            time.sleep(30)
+            return
+        if path == "/cdx/search/cdx":
+            url = urllib.parse.parse_qs(parsed.query)["url"][0]
+            if url.endswith("/old.png"):
+                return self.reply(200, b"20010101000000 AAA\n20050101000000 BBB\n", "text/plain")
+            return self.reply(200, b"", "text/plain")
+        if path.startswith("/web/20050101000000id_/"):
+            return self.reply(200, b"<html>captured error page</html>", "text/html")
+        if path.startswith("/web/20010101000000id_/"):
+            return self.reply(200, GIF, "image/gif")
+        self.reply(404)
 
     def log_message(self, *args):
         pass
 
-with socketserver.ThreadingTCPServer(("127.0.0.1", 0), Handler) as httpd:
+class Server(socketserver.ThreadingMixIn, http.server.HTTPServer):
+    daemon_threads = True
+
+    def handle_error(self, request, client_address):
+        pass  # clients that time out hang up on purpose
+
+with Server(("127.0.0.1", 0), Handler) as httpd:
     port_path.write_text(str(httpd.server_address[1]), encoding="utf-8")
     httpd.serve_forever()
 PY
@@ -62,6 +143,31 @@ done
 
 PORT="$(cat "$port_file")"
 BASE_URL="http://127.0.0.1:$PORT"
+
+# Writes a config for $1 (OUTPUT_DIR) and adapter $2, plus any extra lines.
+write_conf() {
+  local out="$1" adapter="$2"; shift 2
+  {
+    printf 'BASE_URL="%s"\nADAPTER="%s"\nBOARDS=""\nOUTPUT_DIR="%s"\n' "$BASE_URL" "$adapter" "$out"
+    printf 'ASSET_DELAY=0\nASSET_RETRY_DELAY=0\n'
+    printf '%s\n' "$@"
+  } > "$tmp_dir/conf-$(basename "$out")"
+  printf '%s' "$tmp_dir/conf-$(basename "$out")"
+}
+
+# Writes a page.json at $1 with one post whose content.images are $2...
+write_images_page() {
+  local dir="$1"; shift
+  mkdir -p "$dir"
+  jq -n --args '{posts: [{post: {id: "1"}, content: {images: $ARGS.positional}}]}' "$@" > "$dir/page.json"
+}
+
+requests_for() {
+  grep -cF " $1" "$requests" || true
+}
+
+# --- The original end-to-end case -------------------------------------------
+
 OUTPUT_DIR="$tmp_dir/out"
 page_dir="$OUTPUT_DIR/1 - Board/2 - Thread/1"
 mkdir -p "$page_dir"
@@ -107,14 +213,8 @@ cat > "$page_dir/page.json" <<EOF
 }
 EOF
 
-cat > "$tmp_dir/test.conf" <<EOF
-BASE_URL="$BASE_URL"
-ADAPTER="staredit"
-BOARDS=""
-OUTPUT_DIR="$OUTPUT_DIR"
-EOF
-
-output="$(./run.sh --sync-assets "$tmp_dir/test.conf" 2>&1)"
+conf="$(write_conf "$OUTPUT_DIR" staredit)"
+output="$(./run.sh --sync-assets "$conf" 2>&1)"
 
 [ -f "$page_dir/$legacy_attachment_name" ]
 [ ! -f "$page_dir/$attachment_name" ]
@@ -124,6 +224,24 @@ output="$(./run.sh --sync-assets "$tmp_dir/test.conf" 2>&1)"
 [ -f "$OUTPUT_DIR/$avatar_relpath" ]
 [ -f "$OUTPUT_DIR/$smiley_relpath" ]
 [ -f "$OUTPUT_DIR/$rank_relpath" ]
+[ ! -e "$OUTPUT_DIR/.asset-staging" ]
+
+printf '%s' "$output" | grep -F "did not look like image data" >/dev/null
+printf '%s' "$output" | grep -F "asset unavailable" >/dev/null
+
+# The failures are logged in the format tools/retry-failed-assets.py reads.
+log_file="$(printf '%s' "$output" | sed -n 's/^Assets that could not be downloaded are listed in //p')"
+[ -f "$log_file" ]
+jq -e --arg t "$page_dir/$missing_image_name" 'select(.filename_disk == $t and .http_status == "404")' "$log_file" >/dev/null
+jq -e --arg t "$page_dir/$fake_image_name" 'select(.issue == "did not look like image data")' "$log_file" >/dev/null
+rm -f "$log_file"
+
+# A second run fetches only what is still missing.
+: > "$requests"
+output="$(./run.sh --sync-assets "$conf" 2>&1)"
+[ "$(requests_for /images/picture.png)" -eq 0 ]
+[ "$(requests_for /images/missing.png)" -eq 1 ]
+rm -f "$(printf '%s' "$output" | sed -n 's/^Assets that could not be downloaded are listed in //p')"
 
 # Verify the new shared layout: avatar under assets/avatars/<profile_id>/,
 # smileys under assets/smileys/, ranks under assets/ranks/.
@@ -150,9 +268,13 @@ output="$(./run.sh --sync-assets "$tmp_dir/test.conf" 2>&1)"
 # Protocol-relative URLs point at their own host, not at BASE_URL.
 [ "$(asset_resolve_url "//example.com/a.png")" = "https://example.com/a.png" ]
 
-# Wayback boards: one page.json per topic, assets in each post's page dir.
+# The shell helpers and lib/assets.py are one implementation.
+[ "$(asset_post_local_filename 7 image "http://ex.com/räksmörgås.png")" = "7-image-$(python3 lib/assets.py short-hash "http://ex.com/räksmörgås.png")-r__ksm__rg__s.png" ]
+
+# --- Wayback boards: assets in each post's page dir ---------------------------
 (
-  wb_topic="$tmp_dir/wb/1 - Topic"
+  wb_out="$tmp_dir/wb"
+  wb_topic="$wb_out/1 - Topic"
   mkdir -p "$wb_topic"
   cat > "$wb_topic/page.json" <<'EOF'
 {"posts": [
@@ -165,37 +287,114 @@ output="$(./run.sh --sync-assets "$tmp_dir/test.conf" 2>&1)"
    "content": {"images": ["http://example.com/d.png"], "attachments": []}}
 ]}
 EOF
-  asset_download_if_missing() { printf '%s\n' "$2"; }
-  dests="$(sync_assets_page_json_file "$wb_topic/page.json")"
+  dests="$(./run.sh --sync-assets --dry-run "$(write_conf "$wb_out" staredit)" | sed -n 's/^  -> //p')"
   printf '%s\n' "$dests" | grep -Fx "$wb_topic/2/$(asset_post_local_filename 7 image http://example.com/a.png)" >/dev/null
   printf '%s\n' "$dests" | grep -Fx "$wb_topic/2/7-b.zip" >/dev/null
   printf '%s\n' "$dests" | grep -Fx "$wb_topic/9_10/$(asset_post_local_filename 9 image http://example.com/c.png)" >/dev/null
   printf '%s\n' "$dests" | grep -Fx "$wb_topic/$(asset_post_local_filename 11 image http://example.com/d.png)" >/dev/null
+  [ ! -e "$wb_topic/2" ]
 )
 
-# ASSET_FETCH_TIMEOUT caps a direct download, retries included. Without
-# the retry limit, curl's retries would take this well past 3 seconds.
+# --- A URL that many posts use is fetched once and stored for each ----------
 (
-  ASSET_LOG_FILE="$tmp_dir/timeout.log"
-  slow_dest="$tmp_dir/slow/slow.png"
+  out="$tmp_dir/dedup"
+  for i in 1 2 3 4 5; do write_images_page "$out/$i" "$BASE_URL/shared.png"; done
+  : > "$requests"
+  ./run.sh --sync-assets "$(write_conf "$out" staredit)" >/dev/null 2>&1
+  [ "$(requests_for /shared.png)" -eq 1 ]
+  [ "$(find "$out" -name '1-image-*-shared.png' | wc -l)" -eq 5 ]
+)
+
+# --- One request at a time per host, hosts in parallel -----------------------
+(
+  out="$tmp_dir/lanes"
+  write_images_page "$out/a" "$BASE_URL/serial/1.png" "$BASE_URL/serial/2.png" "$BASE_URL/serial/3.png" \
+    "http://localhost:$PORT/serial/4.png" "http://localhost:$PORT/serial/5.png" "http://localhost:$PORT/serial/6.png"
+  curl -sf "$BASE_URL/reset-peaks" >/dev/null
+  ./run.sh --sync-assets "$(write_conf "$out" staredit)" >/dev/null 2>&1
+  [ "$(find "$out" -name '*.png' | wc -l)" -eq 6 ]
+  [ "$(jq '."127.0.0.1"' "$in_flight")" -eq 1 ]
+  [ "$(jq '.localhost' "$in_flight")" -eq 1 ]
+  [ "$(jq '."*"' "$in_flight")" -eq 2 ]
+
+  # ASSET_JOBS=1 also keeps different hosts from running at the same time.
+  rm -rf "$out"/a/*.png
+  curl -sf "$BASE_URL/reset-peaks" >/dev/null
+  ./run.sh --sync-assets "$(write_conf "$out" staredit ASSET_JOBS=1)" >/dev/null 2>&1
+  [ "$(jq '."*"' "$in_flight")" -eq 1 ]
+)
+
+# --- Temporary failures are retried ASSET_RETRIES times -----------------------
+(
+  out="$tmp_dir/retry"
+  write_images_page "$out/a" "$BASE_URL/flaky.png" "$BASE_URL/down.png"
+  : > "$requests"
+  ./run.sh --sync-assets "$(write_conf "$out" staredit ASSET_RETRIES=2)" >/dev/null 2>&1
+  [ "$(find "$out" -name '*flaky.png' | wc -l)" -eq 1 ]
+  [ "$(requests_for /flaky.png)" -eq 2 ]
+  [ "$(find "$out" -name '*down.png' | wc -l)" -eq 0 ]
+  [ "$(requests_for /down.png)" -eq 3 ]
+)
+
+# --- A host that cannot be reached is given up on ---------------------------
+(
+  out="$tmp_dir/dead"
+  write_images_page "$out/a" http://no-such-host.invalid/1.png http://no-such-host.invalid/2.png http://no-such-host.invalid/3.png
+  output="$(./run.sh --sync-assets "$(write_conf "$out" staredit ASSET_RETRIES=0 ASSET_HOST_FAILURE_LIMIT=1)" 2>&1)"
+  printf '%s' "$output" | grep -F "giving up on no-such-host.invalid" >/dev/null
+  [ "$(printf '%s' "$output" | grep -c "skipping http://no-such-host.invalid/")" -eq 2 ]
+  rm -f "$(printf '%s' "$output" | sed -n 's/^Assets that could not be downloaded are listed in //p')"
+)
+
+# --- ASSET_FETCH_TIMEOUT caps each request ----------------------------------
+(
+  out="$tmp_dir/timeout"
+  write_images_page "$out/a" "$BASE_URL/slow.png"
   started=$SECONDS
-  ASSET_FETCH_TIMEOUT=1 asset_download_if_missing "http://127.0.0.1:$PORT/slow.png" "$slow_dest" 1 page.json 1 2>/dev/null
-  [ $((SECONDS - started)) -lt 3 ]
-  [ ! -e "$slow_dest" ]
-  grep -F "/slow.png" "$ASSET_LOG_FILE" >/dev/null
+  output="$(./run.sh --sync-assets "$(write_conf "$out" staredit ASSET_FETCH_TIMEOUT=1 ASSET_RETRIES=0)" 2>&1)"
+  [ $((SECONDS - started)) -lt 4 ]
+  [ "$(find "$out" -name '*slow.png' | wc -l)" -eq 0 ]
+  printf '%s' "$output" | grep -F "/slow.png" >/dev/null
+  rm -f "$(printf '%s' "$output" | sed -n 's/^Assets that could not be downloaded are listed in //p')"
+
+  # Without it the same request has no overall limit.
+  ./run.sh --sync-assets "$(write_conf "$out" staredit)" >/dev/null 2>&1
+  [ "$(find "$out" -name '*slow.png' | wc -l)" -eq 1 ]
 )
 
-# Without ASSET_FETCH_TIMEOUT the same request has no overall limit.
+# --- Wayback assets: newest capture that is an image ------------------------
 (
-  slow_dest="$tmp_dir/slow/unlimited.png"
-  unset ASSET_FETCH_TIMEOUT
-  asset_download_if_missing "http://127.0.0.1:$PORT/slow.png" "$slow_dest" 1 page.json 1 >/dev/null
-  [ -f "$slow_dest" ]
+  out="$tmp_dir/wayback"
+  write_images_page "$out/a" "http://broodwarai.com/forums/old.png" "http://broodwarai.com/forums/none.png"
+  output="$(./run.sh --sync-assets "$(write_conf "$out" broodwarai WAYBACK_DELAY=0 "ASSET_WAYBACK_BASE=$BASE_URL")" 2>&1)"
+  stored="$(find "$out" -name '*old.png')"
+  [ -n "$stored" ]
+  head -c 6 "$stored" | grep -F GIF87a >/dev/null
+  printf '%s' "$output" | grep -F "no wayback snapshots for http://broodwarai.com/forums/none.png" >/dev/null
+  printf '%s' "$output" | grep -F "wayback snapshots differ" >/dev/null
+  rm -f "$(printf '%s' "$output" | sed -n 's/^Assets that could not be downloaded are listed in //p')"
+)
+
+# --- An interrupted download leaves nothing behind --------------------------
+(
+  out="$tmp_dir/interrupt"
+  write_images_page "$out/a" "$BASE_URL/trickle.png"
+  python3 ./lib/sync_assets.py --conf "$(write_conf "$out" staredit)" >/dev/null 2>&1 &
+  pid=$!
+  for _ in $(seq 1 50); do
+    grep -F /trickle.png "$requests" >/dev/null 2>&1 && break
+    sleep 0.1
+  done
+  sleep 0.5
+  [ -n "$(find "$out/.asset-staging" -type f)" ]
+  # SIGTERM, as a background job of a script ignores SIGINT.
+  kill -TERM "$pid"
+  rc=0; wait "$pid" || rc=$?
+  [ "$rc" -eq 130 ]
+  [ "$(find "$out" -name '*trickle*' | wc -l)" -eq 0 ]
+  [ ! -e "$out/.asset-staging" ]
 )
 
 [ "$(jq -r '.posts[0].content.attachments[0].filename_disk' "$page_dir/page.json")" = "$legacy_attachment_name" ]
-
-printf '%s' "$output" | grep -F "did not look like image data" >/dev/null
-printf '%s' "$output" | grep -F "asset unavailable" >/dev/null
 
 echo "sync_assets_test: ok"

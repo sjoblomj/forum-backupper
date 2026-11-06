@@ -87,7 +87,9 @@ Examples:
 
 `--convert` uses the loaded adapter's `thread_to_json` function and expects the existing backup layout created by sync mode.
 
-`--sync-assets` downloads missing assets from `page.json`. Avatars go to `OUTPUT_DIR/assets/avatars/<profile_id>/` and the forum's own smileys to `OUTPUT_DIR/assets/smileys/`. Attachments and other post images go in the directory of the page they appear on, with collision-safe names. On Wayback boards, which keep one `page.json` per topic, that is the topic's `<page>` or `<chain>` subdirectory.
+`--sync-assets` downloads missing assets from `page.json`. Avatars go to `OUTPUT_DIR/assets/avatars/<profile_id>/` and the forum's own smileys to `OUTPUT_DIR/assets/smileys/`. Attachments and other post images go in the directory of the page they appear on, with collision-safe names. On Wayback boards, which keep one `page.json` per topic, that is the topic's `<page>` or `<chain>` subdirectory. Add `--dry-run` to list what would be downloaded.
+
+Assets already on disk are not fetched again, and a URL that many posts use is fetched once and then stored everywhere it is needed. Requests to one site (the last two parts of the host name, so `i1.example.com` and `i2.example.com` count as one) are made one at a time, while up to `ASSET_JOBS` sites are fetched from in parallel. A download is kept in `OUTPUT_DIR/.asset-staging` until it is complete and checked, and only then moved into place, so an interrupted run never leaves a partial file behind. Only one `--sync-assets` can run on an `OUTPUT_DIR` at a time.
 
 `--validate` checks that each post's generated Markdown is non-empty, does not still contain HTML tags, and still contains the prepared HTML text content in order.
 
@@ -125,7 +127,18 @@ BOARDS="13 15 14 41 8 9 10 11"
 OUTPUT_DIR="./backup/staredit"
 ```
 
-Set `ASSET_FETCH_TIMEOUT` to limit how many seconds one asset request may take, retries included. Without it, direct downloads have no overall limit and Wayback Machine downloads are limited to 60 seconds per attempt. A low value can cut off large attachments.
+These optional variables tune `--sync-assets`:
+
+| Variable                   | Default | Description |
+|----------------------------|---------|-------------|
+| `ASSET_JOBS`               | 8       | Sites fetched from at the same time |
+| `ASSET_DELAY`              | 1       | Seconds between two requests to the same site |
+| `ASSET_RETRIES`            | 2       | Extra tries for a request that failed temporarily (no response, HTTP 429 or 5xx) |
+| `ASSET_RETRY_DELAY`        | 30      | Seconds the site is left alone before a retry; a longer `Retry-After` from the server wins, up to 300 |
+| `ASSET_HOST_FAILURE_LIMIT` | 3       | Failed connections in a row after which a host is given up on for the rest of the run |
+| `ASSET_FETCH_TIMEOUT`      | none    | Seconds one request may take. Without it a download may take any time as long as data keeps arriving (60 s idle timeout, 15 s to connect); Wayback Machine requests are limited to `WAYBACK_FETCH_TIMEOUT`, 60 by default. A low value can cut off large attachments |
+| `ASSET_WAYBACK_SNAPSHOTS`  | 5       | Wayback captures to try per asset, newest first, until one is usable |
+| `WAYBACK_DELAY`            | `DELAY`, else 1 | Seconds between requests to the Wayback Machine |
 
 ## Writing an adapter
 

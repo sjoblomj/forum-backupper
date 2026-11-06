@@ -21,7 +21,8 @@ usage() {
   echo "  --sync-assets     Download missing assets referenced by page.json"
   echo "  --reset-failed    Find stored pages that are empty or error pages, and"
   echo "                    make the next --sync download them again"
-  echo "  --dry-run         Only list what --reset-failed would reset"
+  echo "  --dry-run         Only list what --reset-failed would reset, or what"
+  echo "                    --sync-assets would download"
   echo "  --verbose         Enable verbose output"
   echo "  --json            Write validation failures to a JSON report file"
   echo "                    named validation-<config>-<timestamp>.json"
@@ -99,8 +100,8 @@ if $JSON_OUTPUT && [ "$MODE" != "validate" ]; then
   exit 1
 fi
 
-if $DRY_RUN && [ "$MODE" != "reset-failed" ]; then
-  echo "--dry-run is only supported with --reset-failed" >&2
+if $DRY_RUN && [ "$MODE" != "reset-failed" ] && [ "$MODE" != "sync-assets" ]; then
+  echo "--dry-run is only supported with --reset-failed and --sync-assets" >&2
   exit 1
 fi
 
@@ -133,7 +134,7 @@ case "$MODE" in
       trap 'worklist_cleanup' EXIT
       run_convert_mode
       worklist_for_each_page_dir validate_and_queue_assets_page_dir || true
-      worklist_for_each_page_dir sync_assets_page_dir
+      sync_assets_worklist
       worklist_cleanup
       trap - EXIT
     else
@@ -151,7 +152,7 @@ case "$MODE" in
       run_sync_mode
       worklist_for_each_page_dir process_page_dir
       worklist_for_each_page_dir validate_and_queue_assets_page_dir || true
-      worklist_for_each_page_dir sync_assets_page_dir
+      sync_assets_worklist
       worklist_cleanup
       trap - EXIT
       sync_report_failures
@@ -214,10 +215,10 @@ case "$MODE" in
     run_validate_mode "$TARGET"
   ;;
   sync-assets)
-    source "./lib/common.sh"
-    # Sourced so adapter_asset_use_wayback overrides can call
-    # wayback_cdx_list_snapshots from asset_wayback_download_if_missing.
-    source "./lib/wayback_cdx.sh"
-    run_sync_assets_mode
+    if $DRY_RUN; then
+      run_sync_assets_mode --dry-run
+    else
+      run_sync_assets_mode
+    fi
   ;;
 esac
