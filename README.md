@@ -107,6 +107,14 @@ Pages stored before this check existed are not retried by themselves:
 
 `tools/audit-downloads.py` reports on a whole backup without changing anything or using the network, including what `--reset-failed` cannot see: missing page directories, unconverted pages, and pages a thread links to that were never stored.
 
+`--sync-assets` logs the assets it could not download to `log/assets-<adapter>-<timestamp>.log`. To try them again, give such a log with `--target`:
+
+```sh
+./run.sh --sync-assets --target log/assets-staredit-1793823651.log configs/staredit.conf
+```
+
+Each asset in the log whose file is still missing is tried on its live URL again and then in the Wayback Machine, and stored at the path the log gives. The same settings and parallel downloading apply as for a whole run. What is still missing goes into `log/assets-<adapter>-retry-<timestamp>.log` next to the given log, which can be retried in turn. Add `--dry-run` to list the assets without fetching anything.
+
 ## Configuration
 
 A config file is a plain shell script that sets four variables:
@@ -138,7 +146,7 @@ These optional variables tune `--sync-assets`:
 | `ASSET_HOST_FAILURE_LIMIT` | 3       | Failed connections in a row after which a host is given up on for the rest of the run |
 | `ASSET_FETCH_TIMEOUT`      | none    | Seconds one request may take. Without it a download may take any time as long as data keeps arriving (60 s idle timeout, 15 s to connect); Wayback Machine requests are limited to `WAYBACK_FETCH_TIMEOUT`, 60 by default. A low value can cut off large attachments |
 | `ASSET_WAYBACK_SNAPSHOTS`  | 5       | Wayback captures to try per asset, newest first, until one is usable |
-| `WAYBACK_DELAY`            | `DELAY`, else 1 | Seconds between requests to the Wayback Machine |
+| `WAYBACK_DELAY`            | `DELAY`, else 1 | Seconds between requests to the Wayback Machine. When it throttles (HTTP 429 or 503, or refused connections) the time is doubled, up to 120 s, and eased back after each normal answer |
 
 ## Writing an adapter
 

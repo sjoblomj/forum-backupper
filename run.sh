@@ -32,6 +32,10 @@ usage() {
   echo "                    report file produced by --json. When a JSON report is given,"
   echo "                    only the files listed in it are processed, and --validate"
   echo "                    overwrites it with fresh results."
+  echo "                    With --sync-assets, <path> is a failure log"
+  echo "                    (log/assets-*.log): its assets that are still missing"
+  echo "                    are tried again, on their live URL and then in the"
+  echo "                    Wayback Machine."
 }
 
 while [ "$#" -gt 0 ]; do
@@ -90,8 +94,13 @@ if [ -n "$TARGET_JSON" ] && ! jq -e 'length > 0' "$TARGET_JSON" >/dev/null 2>&1;
 fi
 
 if { [ -n "$TARGET" ] || [ -n "$TARGET_JSON" ]; } && \
-   [ "$MODE" != "convert" ] && [ "$MODE" != "validate" ]; then
-  echo "--target is only supported with --convert or --validate" >&2
+   [ "$MODE" != "convert" ] && [ "$MODE" != "validate" ] && [ "$MODE" != "sync-assets" ]; then
+  echo "--target is only supported with --convert, --validate or --sync-assets" >&2
+  exit 1
+fi
+
+if [ "$MODE" = "sync-assets" ] && [ -n "$TARGET$TARGET_JSON" ] && [ ! -f "$TARGET" ]; then
+  echo "--target with --sync-assets must be a failure log (log/assets-*.log)" >&2
   exit 1
 fi
 
@@ -215,10 +224,9 @@ case "$MODE" in
     run_validate_mode "$TARGET"
   ;;
   sync-assets)
-    if $DRY_RUN; then
-      run_sync_assets_mode --dry-run
-    else
-      run_sync_assets_mode
-    fi
+    _args=()
+    $DRY_RUN && _args+=(--dry-run)
+    [ -n "$TARGET" ] && _args+=(--retry-log "$TARGET")
+    run_sync_assets_mode "${_args[@]}"
   ;;
 esac

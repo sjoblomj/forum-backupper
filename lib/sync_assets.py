@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Downloads the missing assets that page.json files refer to (--sync-assets).
 
-Usage: lib/sync_assets.py --conf <config> [--page-dirs-from <file>] [--dry-run]
+Usage: lib/sync_assets.py --conf <config> [--page-dirs-from <file> | --retry-log <file>] [--dry-run]
 
 Run from the repo root; run.sh does this. One reader thread walks the
 page.json files and works out where each asset goes, asking lib/asset_hooks.sh
@@ -18,6 +18,11 @@ Retry-After, holding back the whole site meanwhile. A host whose connections
 fail ASSET_HOST_FAILURE_LIMIT times in a row, or whose name does not resolve,
 is given up on for the rest of the run.
 
+With --retry-log, the assets come from a failure log of an earlier run
+instead: each one whose file is still missing is tried on its live URL again
+and then in the Wayback Machine. What is still missing is written to a new
+log next to the given one, which can be retried in turn.
+
 Downloads go to OUTPUT_DIR/.asset-staging and are moved into place only once
 complete and checked, so an interrupted run never leaves a partial file where
 an asset belongs.
@@ -26,6 +31,7 @@ import argparse
 import collections
 import datetime
 import errno
+import functools
 import fcntl
 import heapq
 import http.client
@@ -56,6 +62,8 @@ CHUNK = 65536
 STATUS_INTERVAL = 15
 WAYBACK_BASE = "https://web.archive.org"
 WAYBACK_LANE = "archive.org"
+WAYBACK_MAX_DELAY = 120  # seconds; how far the archive's pace is slowed down
+WAYBACK_SPEEDUP = 0.9  # pace factor after each request that was not throttled
 SECOND_LEVEL = {"co", "com", "net", "org", "ac", "gov", "edu", "ne", "or", "go"}
 
 if sys.stdout.isatty():
@@ -157,18 +165,21 @@ class Settings:
 # --- Failure log --------------------------------------------------------------
 
 class FailureLog:
-    """Same format as before, so that tools/retry-failed-assets.py reads it."""
+    """One JSON object per line; --retry-log reads it back."""
 
-    def __init__(self, adapter):
+    def __init__(self, adapter, directory="log", suffix=""):
         self.path = None
         self.adapter = adapter
+        self.directory = directory
+        self.suffix = suffix
         self.lock = threading.Lock()
 
     def add(self, page_json, post_id, url, target, http_status, issue):
         with self.lock:
             if self.path is None:
-                self.path = "log/assets-%s-%d.log" % (self.adapter, time.time())
-                os.makedirs("log", exist_ok=True)
+                self.path = os.path.join(self.directory, "assets-%s%s-%d.log" % (
+                    self.adapter, self.suffix, time.time()))
+                os.makedirs(self.directory, exist_ok=True)
             with open(self.path, "a", encoding="utf-8", errors="surrogateescape") as f:
                 json.dump({
                     "timestamp": datetime.datetime.now().astimezone().isoformat(timespec="seconds"),
@@ -368,6 +379,7 @@ class Job:
         self.state = "pending"
         self.stored = None
         self.failure = None  # (http_status, issue)
+        self.live_failure = None  # (http_status, issue) when falling back to Wayback
         self.lock = threading.Lock()
 
 
@@ -398,11 +410,15 @@ class Scheduler:
             heapq.heappush(self.heap, (lane.ready_at, next(self.seq), lane))
             self.cv.notify()
 
+    def _lane(self, key):
+        lane = self.lanes.get(key)
+        if lane is None:
+            lane = self.lanes[key] = Lane(key)
+        return lane
+
     def submit(self, job):
         with self.cv:
-            lane = self.lanes.get(job.lane)
-            if lane is None:
-                lane = self.lanes[job.lane] = Lane(job.lane)
+            lane = self._lane(job.lane)
             lane.queue.append(job)
             self.unfinished += 1
             self._schedule(lane)
@@ -431,35 +447,57 @@ class Scheduler:
                     self.cv.wait()
 
     def release(self, lane, job, pause, requeue=False):
+        """With requeue, the job goes back into its lane: first in line if it
+        is the lane it came from, else last (it has moved to another lane)."""
         with self.cv:
             lane.busy = False
             lane.ready_at = time.monotonic() + pause
-            if requeue:
+            if requeue and job.lane == lane.key:
                 lane.queue.appendleft(job)
+            elif requeue:
+                target = self._lane(job.lane)
+                target.queue.append(job)
+                self._schedule(target)
             else:
                 self.unfinished -= 1
             self._schedule(lane)
             self.cv.notify_all()
 
     def counts(self):
+        """Returns (jobs not yet finished, sites with a request in flight,
+        sites with work queued that are waiting for their next turn)."""
         with self.cv:
-            return self.unfinished, sum(1 for lane in self.lanes.values() if lane.busy)
+            downloading = waiting = 0
+            for lane in self.lanes.values():
+                if lane.busy:
+                    downloading += 1
+                elif lane.queue:
+                    waiting += 1
+            return self.unfinished, downloading, waiting
 
 
 class Syncer:
-    def __init__(self, settings, hooks, dry_run):
+    """With wayback_fallback, an asset that cannot be had from its live URL is
+    then looked for in the Wayback Machine (--retry-log)."""
+
+    def __init__(self, settings, hooks, dry_run, log=None, wayback_fallback=False):
         self.s = settings
         self.hooks = hooks
         self.dry_run = dry_run
+        self.wayback_fallback = wayback_fallback
+        self.total_pages = None
         self.stop = threading.Event()
         self.scheduler = Scheduler(self.stop)
-        self.log = FailureLog(settings.adapter)
+        self.log = log or FailureLog(settings.adapter)
         self.staging = None if dry_run else Staging(settings.output_dir)
         self.jobs = {}  # (url, wayback, expects_image) -> Job
         self.claimed = set()  # targets some job will write
         self.host_failures = collections.Counter()
         self.dead_hosts = {}
         self.dead_lock = threading.Lock()
+        # Seconds between requests to the archive. Only one is in flight at a
+        # time (they share a lane), so this needs no lock.
+        self.wayback_pace = settings.wayback_delay
         self.stats = collections.Counter()
         self.stats_lock = threading.Lock()
         self.bad_pages = 0
@@ -569,12 +607,26 @@ class Syncer:
             self.count("failed")
 
     def read_all(self, page_jsons):
+        for json_file in page_jsons:
+            if self.stop.is_set():
+                break
+            self.read_page(json_file)
+            self.count("pages")
+
+    def read_failure_log(self, entries):
+        for entry in entries:
+            if self.stop.is_set():
+                return
+            url, target = entry["url"], entry["filename_disk"]
+            if target in self.claimed:
+                continue
+            self.claimed.add(target)
+            self.add_target(url, self.hooks.use_wayback(url), logged_image(entry), target,
+                            entry.get("page_json", ""), entry.get("post_id", ""))
+
+    def _reading(self, read, args):
         try:
-            for number, json_file in enumerate(page_jsons, 1):
-                if self.stop.is_set():
-                    break
-                self.read_page(json_file)
-                self.count("pages")
+            read(*args)
         except Exception as e:  # noqa: BLE001 - the run must not hang
             say("Error while reading pages: %s" % e, sys.stderr)
             self.bad_pages += 1
@@ -600,15 +652,26 @@ class Syncer:
 
     def run_job(self, job):
         """Returns (seconds before the lane's next request, whether to retry)."""
+        if job.wayback:
+            return self.run_wayback(job), False
         with self.dead_lock:
             dead = self.dead_hosts.get(job.host)
         if dead:
-            self.fail(job, "", dead, "skipping %s: %s" % (job.url, dead), RED)
-            return 0.0, False
+            return self.give_up_direct(job, "", dead, "skipping %s: %s" % (job.url, dead), RED, 0.0)
         job.attempts += 1
-        if job.wayback:
-            return self.run_wayback(job), False
         return self.run_direct(job)
+
+    def give_up_direct(self, job, http_status, issue, message, color, pause):
+        """Fails a job whose live URL did not work, or with wayback_fallback
+        moves it to the Wayback Machine's lane. Returns what run_job does."""
+        if not self.wayback_fallback:
+            self.fail(job, http_status, issue, message, color)
+            return pause, False
+        say("  %s: %s; trying the Wayback Machine" % (job.url, issue or "HTTP %s" % http_status))
+        job.live_failure = (http_status, issue or "HTTP %s" % http_status)
+        job.wayback = True
+        job.lane = WAYBACK_LANE
+        return pause, True
 
     def note_connection(self, job, response):
         """Tracks failed connections per host. Returns the reason the host is
@@ -639,11 +702,11 @@ class Syncer:
             response = fetch(job.url, body, self.s.fetch_timeout, self.stop)
             dead = self.note_connection(job, response)
             if response.error is None:
-                if job.expects_image and not file_looks_like_image(body):
-                    self.fail(job, str(response.status), "did not look like image data",
-                              "asset at %s did not look like image data" % job.url, YELLOW)
-                else:
-                    self.succeed(job, body)
+                problem = self.body_problem(job, body)
+                if problem:
+                    return self.give_up_direct(job, str(response.status), problem,
+                                               "asset at %s: %s" % (job.url, problem), YELLOW, self.s.delay)
+                self.succeed(job, body)
                 return self.s.delay, False
             if transient(response) and not dead and job.attempts <= self.s.retries:
                 pause = self.retry_pause(response)
@@ -651,12 +714,12 @@ class Syncer:
                     job.url, response.error, pause, job.attempts + 1, self.s.retries + 1))
                 return pause, True
             if response.status is not None:
-                self.fail(job, str(response.status), "",
-                          "asset unavailable at %s (HTTP %d)" % (job.url, response.status), RED)
-            else:
-                self.fail(job, "", response.error,
-                          "failed to download %s: %s" % (job.url, response.error), RED)
-            return self.s.delay, False
+                return self.give_up_direct(job, str(response.status), "",
+                                           "asset unavailable at %s (HTTP %d)" % (job.url, response.status),
+                                           RED, self.s.delay)
+            return self.give_up_direct(job, "", response.error,
+                                       "failed to download %s: %s" % (job.url, response.error),
+                                       RED, self.s.delay)
         finally:
             remove_quietly(body)
 
@@ -664,15 +727,35 @@ class Syncer:
         """One request to the archive, retried while the failure is temporary.
         The worker holds the archive lane meanwhile, so it paces itself."""
         for attempt in range(1, self.s.retries + 2):
-            if self.stop.wait(self.s.wayback_delay):
+            if self.stop.wait(self.wayback_pace):
                 raise Stopped()
             self.count("requests")
             response = fetch(url, destination, self.s.wayback_timeout, self.stop)
+            self.adjust_wayback_pace(response)
             if not transient(response) or attempt > self.s.retries:
                 return response
             if self.stop.wait(self.retry_pause(response)):
                 raise Stopped()
         return response
+
+    def adjust_wayback_pace(self, response):
+        """The archive answers HTTP 429 or 503, or refuses connections, when
+        it is asked too often, and blocks for longer if that goes on. So each
+        such answer doubles the time between requests, up to
+        WAYBACK_MAX_DELAY, and every other answer eases it back towards
+        WAYBACK_DELAY."""
+        base = self.s.wayback_delay
+        old = self.wayback_pace
+        if transient(response):
+            self.wayback_pace = min(max(old * 2, base, 1.0), max(WAYBACK_MAX_DELAY, base))
+            if self.wayback_pace > old:
+                warn(YELLOW, "the Wayback Machine is throttling or overloaded (%s); "
+                             "now waiting %gs between its requests" % (response.error, self.wayback_pace))
+        elif old > base:
+            self.wayback_pace = max(base, old * WAYBACK_SPEEDUP)
+            if self.wayback_pace == base or old - base < 0.5:
+                self.wayback_pace = base
+                say("The Wayback Machine is answering normally again; back to %gs between its requests" % base)
 
     def run_wayback(self, job):
         """Fetches the newest good capture of job.url from the Wayback Machine."""
@@ -701,15 +784,14 @@ class Syncer:
                 return 0.0
             digests = {d for d in captures.values() if d}
 
-            problem = None
+            bad_body = None
             for timestamp in sorted(captures, reverse=True)[:self.s.wayback_snapshots]:
                 response = self.wayback_request(
                     "%s/web/%sid_/%s" % (self.s.wayback_base, timestamp, job.url), body)
                 if response.error:
-                    problem = problem or "all wayback snapshots failed"
                     continue
-                if job.expects_image and not file_looks_like_image(body):
-                    problem = "did not look like image data"
+                bad_body = self.body_problem(job, body)
+                if bad_body:
                     continue
                 if len(digests) > 1:
                     issue = "wayback snapshots differ (%d distinct payloads); kept latest" % len(digests)
@@ -719,13 +801,27 @@ class Syncer:
                         self.log.add(json_file, post_id, job.url, target, "200", issue)
                 self.succeed(job, body)
                 return 0.0
-            if problem == "did not look like image data":
-                self.fail(job, "200", problem, "wayback asset at %s did not look like image data" % job.url, YELLOW)
+            if bad_body:
+                self.fail(job, "200", bad_body, "wayback asset at %s: %s" % (job.url, bad_body), YELLOW)
             else:
-                self.fail(job, "", problem, "all wayback snapshots failed for %s" % job.url, RED)
+                self.fail(job, "", "all wayback snapshots failed",
+                          "all wayback snapshots failed for %s" % job.url, RED)
             return 0.0
         finally:
             remove_quietly(body)
+
+    def body_problem(self, job, path):
+        """Returns why a downloaded file is not the asset, or None if it is."""
+        with open(path, "rb") as f:
+            data = f.read(4096)
+        if job.expects_image:
+            return None if assets.looks_like_image(data) else "did not look like image data"
+        # Other attachments can be anything, including HTML, so only one
+        # named as an image can be told to be wrong.
+        if assets.looks_like_html(data) and any(
+                target.lower().endswith(assets.IMAGE_EXTENSIONS) for target, _, _ in job.targets):
+            return "got an HTML page instead of the image"
+        return None
 
     # --- Outcomes ---
 
@@ -737,6 +833,8 @@ class Syncer:
             job.state = "done" if stored else "failed"
             if not stored:
                 job.failure = ("", "could not store the file")
+        if stored:
+            self.count("from wayback" if job.wayback else "from live", len(targets))
 
     def store(self, source, targets, job, keep_source):
         """Stores source at each target; returns one that now holds it."""
@@ -756,6 +854,10 @@ class Syncer:
 
     def fail(self, job, http_status, issue, message, color):
         warn(color, message)
+        if job.live_failure:
+            # Keep the live status: the Wayback Machine's says little.
+            http_status, live_issue = job.live_failure
+            issue = "live: %s; wayback: %s" % (live_issue, issue.replace("wayback ", "", 1))
         with job.lock:
             job.state = "failed"
             job.failure = (http_status, issue)
@@ -766,21 +868,28 @@ class Syncer:
 
     # --- Running ---
 
-    def status_line(self, total_pages):
-        unfinished, active = self.scheduler.counts()
+    def status_line(self):
+        unfinished, downloading, waiting = self.scheduler.counts()
         with self.stats_lock:
             s = dict(self.stats)
-        return ("Assets: %d/%d pages read, %d missing assets from %d URLs; "
-                "%d stored, %d failed, %d URLs to go (%d sites active)" % (
-                    s.get("pages", 0), total_pages, s.get("missing", 0), s.get("urls", 0),
-                    s.get("stored", 0), s.get("failed", 0), unfinished, active))
+        pages = ("%d/%d pages read, " % (s.get("pages", 0), self.total_pages)
+                 if self.total_pages is not None else "")
+        slowed = ("; Wayback slowed to %.1fs between requests" % self.wayback_pace
+                  if self.wayback_pace > self.s.wayback_delay else "")
+        return ("Assets: %s%d missing assets from %d URLs; "
+                "%d stored, %d failed, %d URLs to go "
+                "(%d sites downloading, %d waiting for their next turn)%s" % (
+                    pages, s.get("missing", 0), s.get("urls", 0),
+                    s.get("stored", 0), s.get("failed", 0), unfinished, downloading, waiting, slowed))
 
-    def run(self, page_jsons):
+    def run(self, read, *args):
+        """Calls read(*args), which hands assets to add_target (read_all does
+        so for page.json files), while the workers download them."""
         if self.dry_run:
-            self.read_all(page_jsons)
+            read(*args)
             say("%d missing assets from %d URLs" % (self.stats["missing"], self.stats["urls"]))
             return
-        reader = threading.Thread(target=self.read_all, args=(page_jsons,), daemon=True)
+        reader = threading.Thread(target=self._reading, args=(read, args), daemon=True)
         workers = [threading.Thread(target=self.worker, daemon=True) for _ in range(self.s.jobs)]
         reader.start()
         for w in workers:
@@ -790,10 +899,10 @@ class Syncer:
             for w in workers:
                 w.join(timeout=1)
                 if time.monotonic() >= next_status:
-                    say(self.status_line(len(page_jsons)))
+                    say(self.status_line())
                     next_status = time.monotonic() + STATUS_INTERVAL
         reader.join()
-        say(self.status_line(len(page_jsons)))
+        say(self.status_line())
         if self.log.path:
             say("Assets that could not be downloaded are listed in %s" % self.log.path)
 
@@ -823,9 +932,51 @@ def jq_alt(value):
     return "" if value is None or value is False else jq_str(value)
 
 
-def file_looks_like_image(path):
-    with open(path, "rb") as f:
-        return assets.looks_like_image(f.read(4096))
+def read_failure_log(path):
+    """Returns the entries of a failure log whose file is still missing, and
+    the number of those that have no URL to try."""
+    entries, no_url, seen = [], 0, set()
+    with open(path, encoding="utf-8", errors="surrogateescape") as f:
+        for number, line in enumerate(f, 1):
+            try:
+                entry = json.loads(line)
+                key = (entry["url"], entry["filename_disk"])
+            except (ValueError, KeyError, TypeError):
+                warn("", "skipping bad line %s:%d" % (path, number))
+                continue
+            if key in seen or os.path.isfile(entry["filename_disk"]):
+                continue
+            seen.add(key)
+            if entry["url"]:
+                entries.append(entry)
+            else:
+                no_url += 1
+    return entries, no_url
+
+
+@functools.lru_cache(maxsize=256)
+def attachment_names(page_json):
+    """Returns the on-disk names of the attachments in a page.json."""
+    try:
+        with open(page_json, encoding="utf-8") as f:
+            posts = json.load(f).get("posts") or []
+    except (OSError, ValueError, AttributeError):
+        return frozenset()
+    return frozenset(
+        a.get("filename_disk")
+        for post in posts if isinstance(post, dict)
+        for a in (post.get("content") or {}).get("attachments") or []
+        if isinstance(a, dict)
+    )
+
+
+def logged_image(entry):
+    """A failure log does not say what kind an asset is, but its name and
+    page do: attachments are named as such or listed in the page."""
+    name = os.path.basename(entry["filename_disk"])
+    if re.match(r"^.*-attachment-[0-9a-f]{10}-", name):
+        return False
+    return name not in attachment_names(entry.get("page_json", ""))
 
 
 def find_page_jsons(output_dir):
@@ -842,9 +993,15 @@ def parse_args():
     parser.add_argument("--conf", required=True, help="the forum's config file")
     parser.add_argument("--page-dirs-from", metavar="FILE",
                         help="NUL-separated page directories to read, instead of all of OUTPUT_DIR")
+    parser.add_argument("--retry-log", metavar="FILE",
+                        help="retry the assets in a failure log of an earlier run, "
+                             "on their live URL and then in the Wayback Machine")
     parser.add_argument("--dry-run", action="store_true",
                         help="only list the assets that would be downloaded")
-    return parser.parse_args()
+    args = parser.parse_args()
+    if args.page_dirs_from and args.retry_log:
+        parser.error("--page-dirs-from and --retry-log cannot be used together")
+    return args
 
 
 def main():
@@ -857,30 +1014,64 @@ def main():
         if not settings.output_dir or not os.path.isdir(settings.output_dir):
             say("Output dir not found: %s" % settings.output_dir, sys.stderr)
             return 1
+        if args.retry_log:
+            return retry(settings, hooks, args)
         if args.page_dirs_from:
             with open(args.page_dirs_from, "rb") as f:
                 dirs = [assets._s(d) for d in f.read().split(b"\0") if d]
             page_jsons = [os.path.join(d, "page.json") for d in dirs]
         else:
+            say("Looking for page.json files under %s ..." % settings.output_dir)
             page_jsons = find_page_jsons(settings.output_dir)
             if not page_jsons:
                 say("No page.json files found under %s" % settings.output_dir, sys.stderr)
                 return 1
+            say("Found %d page.json files" % len(page_jsons))
 
         syncer = Syncer(settings, hooks, args.dry_run)
-        signal.signal(signal.SIGTERM, signal.default_int_handler)
-        try:
-            syncer.run(page_jsons)
-        except KeyboardInterrupt:
-            syncer.interrupt()
-            say("Interrupted; removing unfinished downloads", sys.stderr)
+        syncer.total_pages = len(page_jsons)
+        if not run_syncer(syncer, syncer.read_all, page_jsons):
             return 130
-        finally:
-            if syncer.staging:
-                syncer.staging.cleanup()
         return 1 if syncer.bad_pages else 0
     finally:
         hooks.close()
+
+
+def run_syncer(syncer, read, *args):
+    """Returns False if the run was interrupted."""
+    signal.signal(signal.SIGTERM, signal.default_int_handler)
+    try:
+        syncer.run(read, *args)
+        return True
+    except KeyboardInterrupt:
+        syncer.interrupt()
+        say("Interrupted; removing unfinished downloads", sys.stderr)
+        return False
+    finally:
+        if syncer.staging:
+            syncer.staging.cleanup()
+
+
+def retry(settings, hooks, args):
+    try:
+        entries, no_url = read_failure_log(args.retry_log)
+    except OSError as e:
+        say("Cannot read failure log: %s" % e, sys.stderr)
+        return 1
+    say("%d missing asset(s) to try again from %s" % (len(entries), args.retry_log))
+    if no_url:
+        warn(YELLOW, "%d missing asset(s) have no URL and cannot be tried; "
+                     "a run without a failure log logs them again" % no_url)
+    if not entries:
+        return 0
+    log = FailureLog(settings.adapter, os.path.dirname(args.retry_log) or ".", "-retry")
+    syncer = Syncer(settings, hooks, args.dry_run, log=log, wayback_fallback=True)
+    if not run_syncer(syncer, syncer.read_failure_log, entries):
+        return 130
+    if not args.dry_run:
+        say("Found %d on the live URL and %d in the Wayback Machine; %d still missing" % (
+            syncer.stats["from live"], syncer.stats["from wayback"], syncer.stats["failed"]))
+    return 0
 
 
 if __name__ == "__main__":

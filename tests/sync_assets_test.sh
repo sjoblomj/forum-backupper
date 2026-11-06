@@ -229,7 +229,7 @@ output="$(./run.sh --sync-assets "$conf" 2>&1)"
 printf '%s' "$output" | grep -F "did not look like image data" >/dev/null
 printf '%s' "$output" | grep -F "asset unavailable" >/dev/null
 
-# The failures are logged in the format tools/retry-failed-assets.py reads.
+# The failures are logged in the format --sync-assets --target reads.
 log_file="$(printf '%s' "$output" | sed -n 's/^Assets that could not be downloaded are listed in //p')"
 [ -f "$log_file" ]
 jq -e --arg t "$page_dir/$missing_image_name" 'select(.filename_disk == $t and .http_status == "404")' "$log_file" >/dev/null

@@ -137,6 +137,14 @@ def looks_like_image(data):
     )
 
 
+IMAGE_EXTENSIONS = (".png", ".jpg", ".jpeg", ".gif", ".bmp", ".webp", ".ico", ".tif", ".tiff", ".svg")
+
+
+def looks_like_html(data):
+    text = data[:512].decode("utf-8", "ignore").lstrip("﻿\r\n\t ").lower()
+    return text.startswith(("<!doctype html", "<html"))
+
+
 def _main(argv):
     if not argv:
         print(__doc__, file=sys.stderr)
