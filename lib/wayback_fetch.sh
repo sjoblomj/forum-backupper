@@ -68,13 +68,18 @@ wayback_fetch_one() {
   url="$1"
   ts="$2"
 
-  topic="$(extract_topic_id "$url")"
-  chain="$(extract_reply_chain "$url")"
-  sub="${chain:-0}"
+  if command -v snapshot_relpath >/dev/null 2>&1; then
+    target_file="$WB_BOARD_DIR/$(snapshot_relpath "$url" "$ts")"
+    target_dir="$(dirname "$target_file")"
+  else
+    topic="$(extract_topic_id "$url")"
+    chain="$(extract_reply_chain "$url")"
+    sub="${chain:-0}"
 
-  topic_dir_name="$(topic_dirname "$topic")"
-  target_dir="$WB_BOARD_DIR/$topic_dir_name/$sub"
-  target_file="$target_dir/${ts}.html"
+    topic_dir_name="$(topic_dirname "$topic")"
+    target_dir="$WB_BOARD_DIR/$topic_dir_name/$sub"
+    target_file="$target_dir/${ts}.html"
+  fi
 
   fetch_url="https://web.archive.org/web/${ts}id_/${url}"
 

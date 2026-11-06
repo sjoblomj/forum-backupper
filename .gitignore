@@ -2,3 +2,4 @@
 backup/
 log/
 rendered/
+__pycache__/

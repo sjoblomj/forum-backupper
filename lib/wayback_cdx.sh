@@ -8,13 +8,27 @@ CDX_PAGE_LIMIT=10000
 CDX_INTER_PAGE_DELAY=1
 
 # Stream `<url>\t<timestamp>` lines for every HTTP-200 capture under
-# $WAYBACK_URL_PREFIX (prefix match). Honours optional FROM_DATE /
-# TO_DATE. Paginated via showResumeKey. URLs are passed through the
-# adapter's filter_url; only kept rows are emitted.
+# $WAYBACK_URL_PREFIX. Honours optional FROM_DATE / TO_DATE. Paginated
+# via showResumeKey. URLs are passed through the adapter's filter_url;
+# only kept rows are emitted.
+#
+# WAYBACK_URL_PREFIX may hold several space-separated targets, which are
+# queried one after the other. WAYBACK_MATCH_TYPE sets the CDX matchType
+# for all of them: "prefix" (the default) matches URLs starting with the
+# target, "domain" matches every URL on the host and its subdomains.
 #
 # Progress and warnings are printed to stderr; the parseable stream
 # goes to stdout.
 wayback_cdx_stream_snapshots() {
+  local target
+  for target in $WAYBACK_URL_PREFIX; do
+    wayback_cdx_stream_target "$target"
+  done
+}
+
+# Stream the kept captures of a single CDX target $1; see above.
+wayback_cdx_stream_target() {
+  target="$1"
   resume=""
   page=0
   raw=0
@@ -25,8 +39,8 @@ wayback_cdx_stream_snapshots() {
     tmp="$(mktemp)"
 
     code="$(curl -sG "$CDX_ENDPOINT" \
-      --data-urlencode "url=$WAYBACK_URL_PREFIX" \
-      --data-urlencode 'matchType=prefix' \
+      --data-urlencode "url=$target" \
+      --data-urlencode "matchType=${WAYBACK_MATCH_TYPE:-prefix}" \
       --data-urlencode 'fl=original,timestamp' \
       --data-urlencode 'filter=statuscode:200' \
       --data-urlencode 'output=text' \
@@ -36,6 +50,11 @@ wayback_cdx_stream_snapshots() {
       ${TO_DATE:+--data-urlencode "to=$TO_DATE"} \
       ${resume:+--data-urlencode "resumeKey=$resume"} \
       -o "$tmp" -w '%{http_code}' --max-time 120 2>/dev/null || echo 0)"
+
+    # The "Temporarily Offline" page is HTML; CDX text output never is.
+    if [ "$code" = "200" ] && [ "$(head -c 1 "$tmp")" = "<" ]; then
+      code="200 (HTML error page)"
+    fi
 
     if [ "$code" != "200" ]; then
       printf '  WARN: CDX page %d failed (HTTP %s); retrying in %ss\n' \
@@ -68,7 +87,7 @@ wayback_cdx_stream_snapshots() {
     done < "$rows_part"
     rm -f "$rows_part"
 
-    printf '  CDX page %d: %d rows seen, %d kept\n' "$page" "$raw" "$kept" >&2
+    printf '  CDX %s page %d: %d rows seen, %d kept\n' "$target" "$page" "$raw" "$kept" >&2
 
     [ -z "$resume" ] && break
     sleep "$CDX_INTER_PAGE_DELAY"

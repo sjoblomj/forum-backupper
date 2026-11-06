@@ -31,6 +31,12 @@
 #                                   keeps the topic under
 #                                   $(basename "$WB_BOARD_DIR") and uses
 #                                   topic_dirname for the basename.
+#   - snapshot_relpath <url> <ts> -> optional. Path of the stored
+#                                   capture relative to $WB_BOARD_DIR,
+#                                   replacing the topic/chain layout
+#                                   below, so extract_topic_id and
+#                                   extract_reply_chain are not used.
+#                                   For mirrors of whole sites.
 #
 # On-disk layout:
 #   $OUTPUT_DIR/.metadata
