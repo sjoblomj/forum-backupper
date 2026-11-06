@@ -102,11 +102,12 @@ warcraft2_online_rewrite_iframes() {
 #   <div style="margin-top: 15px;"><a href="URL">URL</a></div>
 #     [<br />] <a href="" class="aeva_link ...">CAPTION</a>
 # is reduced to a single <a href="URL">CAPTION or URL</a>, which pandoc can
-# render as a normal Markdown link.
+# render as a normal Markdown link. A caption may contain inline markup, as in
+# the "<strong>!</strong> No longer available" that replaces a dead video.
 warcraft2_online_collapse_aeva() {
   sed -E '
     s#<div style="margin-top:[[:space:]]*15px;">[[:space:]]*(<a href="[^"]+">[^<]*</a>)[[:space:]]*</div>#\1#g
-    s#<a href=""[^>]*class="[^"]*aeva_link[^"]*"[^>]*>([^<]*)</a>#\1#g
+    s#<a href=""[^>]*class="[^"]*aeva_link[^"]*"[^>]*>(([^<]|<[^/a]|</[^a])*)</a>#\1#g
   '
 }
 
@@ -227,12 +228,14 @@ sys.stdout.write(text)
 }
 
 # Drops attributes from <img> and <a> tags that GFM cannot represent
-# (class on either; width/height on <img>). Without this, pandoc leaves the
-# whole tag as raw HTML in its GFM output; stripping these attributes lets
-# pandoc emit a normal Markdown image/link instead.
+# (class on either; target/rel on <a>; width/height on <img>). Without this,
+# pandoc leaves the whole tag as raw HTML in its GFM output; stripping these
+# attributes lets pandoc emit a normal Markdown image/link instead.
 warcraft2_online_strip_unsupported_attrs() {
   sed -E '
     s#(<(img|a)[^>]*) class="[^"]*"#\1#g
+    s#(<a[[:space:]][^>]*) target="[^"]*"#\1#g
+    s#(<a[[:space:]][^>]*) rel="[^"]*"#\1#g
     s#(<img[^>]*) width="[^"]*"#\1#g
     s#(<img[^>]*) height="[^"]*"#\1#g
   '
