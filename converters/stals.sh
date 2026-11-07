@@ -108,14 +108,17 @@ CONTENT_END_RE = re.compile(
     re.IGNORECASE,
 )
 
-MD_IMAGE_RE    = re.compile(r'!\[[^\]]*\]\(([^)\s]+)(?:\s+"[^"]*")?\)')
-MD_LINK_RE     = re.compile(r'(?<!\!)\[[^\]]*\]\(([^)\s]+)(?:\s+"[^"]*")?\)')
+MD_IMAGE_RE    = re.compile(r'!\[(?:[^\[\]\\]|\\[\s\S]|\[(?:[^\[\]\\]|\\[\s\S])*\])*\]\(([^)\s]+)(?:\s+"[^"]*")?\)')
+MD_LINK_RE     = re.compile(r'(?<!\!)\[(?:[^\[\]\\]|\\[\s\S]|\[(?:[^\[\]\\]|\\[\s\S])*\])*\]\(([^)\s]+)(?:\s+"[^"]*")?\)')
 MD_AUTOLINK_RE = re.compile(r'<(https?://[^>]+)>')
 
 # WWWBoard's reply-quote convention: each ancestor's body is included
 # verbatim in the reply, with every line prefixed by ": " (one ": " per
 # nesting level). Rewrite those to standard markdown ">" blockquotes.
 QUOTE_PREFIX_RE = re.compile(r'^((?:: )+)', re.MULTILINE)
+# A quoted line that was empty: just the ":" markers, and the "\\" pandoc
+# writes for the <br> that ended it.
+EMPTY_QUOTE_LINE_RE = re.compile(r'^(?::[ \t]*)+\\?[ \t]*(?:\n|\Z)', re.MULTILINE)
 
 # The follow-ups list lives between the `followups` and `postfp` anchors
 # and grows over time as replies are posted. Snapshots of the same post
@@ -147,6 +150,7 @@ def decode_html_bytes(data):
 
 
 def colon_quotes_to_blockquotes(text):
+    text = EMPTY_QUOTE_LINE_RE.sub('', text)
     return QUOTE_PREFIX_RE.sub(
         lambda m: '> ' * (len(m.group(1)) // 2), text)
 
@@ -212,7 +216,7 @@ def html_to_markdown(html, post_id):
         '. ./converters/stals.sh; '
         'stals_canonicalize_inline_tags '
         '| MARKUP_CONTEXT="post $POST_ID" normalize_underline_to_bold_italic '
-        '| pandoc --from=html --to=gfm-raw_html --wrap=none'
+        '| pandoc --from=html --to=gfm-raw_html --wrap=none --lua-filter=./lib/pandoc_breaks.lua'
     )
     env = {**os.environ, 'POST_ID': post_id}
     res = subprocess.run(
