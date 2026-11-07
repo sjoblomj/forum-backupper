@@ -254,7 +254,17 @@ pandoc_convert_failed() {
   return 1
 }
 
-# Same as `pandoc --from=$1 --to=$2 --wrap=none`, stdin to stdout, through this
+# The pandoc CLI, plus lib/pandoc_breaks.lua when reading html (the workers in
+# lib/pandoc_worker.lua run the same filter).
+pandoc_cli() {
+  local from="$1" to="$2"
+  case "$from" in
+    html*) pandoc --from="$from" --to="$to" --wrap=none --lua-filter=./lib/pandoc_breaks.lua ;;
+    *)     pandoc --from="$from" --to="$to" --wrap=none ;;
+  esac
+}
+
+# Same as `pandoc_cli $1 $2`, stdin to stdout, through this
 # job slot's worker when there is one and the real CLI otherwise. A worker that
 # does not answer is marked dead, so the slot uses the CLI from then on. Returns
 # non-zero, without output, if neither of them could convert the input.
@@ -262,7 +272,7 @@ pandoc_convert() {
   local from="$1" to="$2" slot_dir status=""
   if [ -z "${PANDOC_POOL_DIR:-}" ] || [ -z "${PANDOC_SLOT:-}" ] \
      || [ -e "$PANDOC_POOL_DIR/$PANDOC_SLOT/dead" ]; then
-    pandoc --from="$from" --to="$to" --wrap=none \
+    pandoc_cli "$from" "$to" \
       || pandoc_convert_failed "pandoc failed (exit $?)"
     return
   fi
@@ -282,7 +292,7 @@ pandoc_convert() {
   if [ "$status" = "OK" ]; then
     cat "$slot_dir/req.out"
   elif [ -f "$slot_dir/req.in" ]; then
-    pandoc --from="$from" --to="$to" --wrap=none < "$slot_dir/req.in" \
+    pandoc_cli "$from" "$to" < "$slot_dir/req.in" \
       || pandoc_convert_failed "pandoc failed (exit $?)"
   else
     pandoc_convert_failed "pandoc pool directory is gone: $slot_dir"

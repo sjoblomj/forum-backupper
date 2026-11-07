@@ -27,6 +27,10 @@ local function cli_input_filter(text)
   return table.concat(out, "\n") .. "\n"
 end
 
+-- The same filters `pandoc --lua-filter=lib/pandoc_breaks.lua` runs on html.
+local script_dir = ((arg and arg[0]) or PANDOC_SCRIPT_FILE or ""):match("^(.*)/[^/]*$") or "."
+local html_filters = dofile(script_dir .. "/pandoc_breaks.lua")
+
 local function convert(from, to, infile, outfile)
   local fh = assert(io.open(infile, "rb"))
   local text = fh:read("a")
@@ -34,7 +38,11 @@ local function convert(from, to, infile, outfile)
   if not utf8.len(text) then return false end
 
   local msgs, out = pandoc.log.silence(function()
-    return pandoc.write(pandoc.read(cli_input_filter(text), from), to, { wrap_text = "none" })
+    local doc = pandoc.read(cli_input_filter(text), from)
+    if from:match("^html") then
+      for _, filter in ipairs(html_filters) do doc = doc:walk(filter) end
+    end
+    return pandoc.write(doc, to, { wrap_text = "none" })
   end)
   -- INFO messages (skipped tags and the like) are hidden by the CLI as well.
   for _, msg in ipairs(msgs) do

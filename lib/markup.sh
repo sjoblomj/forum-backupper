@@ -402,10 +402,17 @@ strip_link_image_attrs() {
 # continuation swallows the reply text into the quote. This closes the
 # blockquote first. (The other direction -- plain text straight into a
 # ">" line -- needs no fix: a block quote is allowed to interrupt a
-# paragraph.)
+# paragraph.) Either way the line before the change of block ends its
+# paragraph, so a hard line break ("\\") at its end is dropped.
 close_blockquote_before_reply() {
   python3 -c '
 import sys
+
+def drop_line_break(line):
+    # An odd number of trailing backslashes ends in a hard line break; an
+    # even number is escaped literal backslashes.
+    trailing = len(line) - len(line.rstrip("\\"))
+    return line[:-1] if trailing % 2 else line
 
 lines = sys.stdin.read().split("\n")
 out = []
@@ -414,7 +421,10 @@ for line in lines:
     is_quote_line = line.lstrip().startswith(">")
     is_blank = line.strip() == ""
     if in_quote and not is_quote_line and not is_blank:
+        out[-1] = drop_line_break(out[-1])
         out.append("")
+    elif is_quote_line and out and out[-1].strip() and not out[-1].lstrip().startswith(">"):
+        out[-1] = drop_line_break(out[-1])
     out.append(line)
     in_quote = is_quote_line if not is_blank else False
 sys.stdout.write("\n".join(out))

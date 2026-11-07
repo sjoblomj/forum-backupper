@@ -37,19 +37,6 @@ validator_prepare_html_for_post_default() {
 validator_prepare_html_for_post() {
   local post_id="$1"
   case "$post_id" in
-    1244)
-      # The author typed "1. 2. 2. 3. 4." for a 5-item enumeration
-      # (duplicate "2."). Pandoc parses the markdown as an ordered list
-      # and its plain-text renderer renumbers to "1. 2. 3. 4. 5.", so
-      # the in-order segment check would otherwise look for "2. Arbiter"
-      # text that the rendered plain markdown no longer contains.
-      # Renumber the source HTML to match the auto-renumbered plain
-      # output (2. -> 3., 3. -> 4., 4. -> 5.) so both sides agree.
-      validator_prepare_html_for_post_default "$post_id" \
-        | sed -e 's|2\. Arbiter|3. Arbiter|' \
-              -e 's|3\. Battlecruiser|4. Battlecruiser|' \
-              -e 's|4\. HighTemplar|5. HighTemplar|'
-    ;;
     6503)
       # Mirrors the converter's per-post swap of "<<...>>" for "[[...]]".
       validator_prepare_html_for_post_default "$post_id" \
