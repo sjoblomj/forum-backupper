@@ -881,8 +881,8 @@ def parse_classic_date(date_orig):
         return None
 
 
-MD_IMAGE_RE    = re.compile(r'!\[[^\]]*\]\(([^)\s]+)(?:\s+"[^"]*")?\)')
-MD_LINK_RE     = re.compile(r'(?<!\!)\[[^\]]*\]\(([^)\s]+)(?:\s+"[^"]*")?\)')
+MD_IMAGE_RE    = re.compile(r'!\[(?:[^\[\]\\]|\\[\s\S]|\[(?:[^\[\]\\]|\\[\s\S])*\])*\]\(([^)\s]+)(?:\s+"[^"]*")?\)')
+MD_LINK_RE     = re.compile(r'(?<!\!)\[(?:[^\[\]\\]|\\[\s\S]|\[(?:[^\[\]\\]|\\[\s\S])*\])*\]\(([^)\s]+)(?:\s+"[^"]*")?\)')
 MD_AUTOLINK_RE = re.compile(r'<((?:https?|ftp)://[^>]+)>')
 
 
@@ -1037,7 +1037,7 @@ def html_to_markdown(html, post_id):
         '| broodwarai_strip_bbc_attrs '
         '| broodwarai_canonicalize_inline_tags '
         '| MARKUP_CONTEXT="post $POST_ID" normalize_underline_to_bold_italic '
-        '| pandoc --from=html --to=gfm --wrap=none '
+        '| pandoc --from=html --to=gfm --wrap=none --lua-filter=./lib/pandoc_breaks.lua '
         '| broodwarai_post_markdown_fixes "$POST_ID"'
     )
     env = {**os.environ, 'POST_ID': post_id}
