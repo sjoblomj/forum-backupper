@@ -180,8 +180,8 @@ import sys
 
 text = sys.stdin.read()
 
-image_pattern = re.compile(r"!\[[^\]]*\]\(([^)\s]+)(?:\s+\"[^\"]*\")?\)")
-link_pattern = re.compile(r"(?<!\!)\[[^\]]*\]\(([^)\s]+)(?:\s+\"[^\"]*\")?\)")
+image_pattern = re.compile(r"!\[(?:[^\[\]\\]|\\[\s\S]|\[(?:[^\[\]\\]|\\[\s\S])*\])*\]\(([^)\s]+)(?:\s+\"[^\"]*\")?\)")
+link_pattern = re.compile(r"(?<!\!)\[(?:[^\[\]\\]|\\[\s\S]|\[(?:[^\[\]\\]|\\[\s\S])*\])*\]\(([^)\s]+)(?:\s+\"[^\"]*\")?\)")
 autolink_pattern = re.compile(r"<(https?://[^>]+)>")
 
 images = list(dict.fromkeys(image_pattern.findall(text)))
