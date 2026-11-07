@@ -950,8 +950,7 @@ warcraft2_online_escape_literal_list_markers() {
   local post_id="$1"
   case "$post_id" in
     47524)
-      # A lone "+" on its own line (not followed by any text, other
-      # than pandoc's trailing hard-break spaces).
+      # A lone "+" on its own line (not followed by any text).
       sed -E 's/^\+[ \t]*$/\\+/'
     ;;
     17917|73891|1170)
@@ -981,8 +980,7 @@ warcraft2_online_escape_literal_list_markers() {
 # also covers cases this simple adjacency check cannot, such as markers
 # not separated by any blank line at all.)
 # The separating "blank" line is matched with [ \t]* rather than requiring
-# it to be perfectly empty, since pandoc frequently emits it with a
-# trailing two-space hard-break marker ("  ") instead of truly empty.
+# it to be perfectly empty, in case it holds stray whitespace.
 warcraft2_online_separate_adjacent_lists() {
   python3 -c '
 import re, sys
