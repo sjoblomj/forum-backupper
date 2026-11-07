@@ -34,11 +34,49 @@ topic_to_json() {
 import sys, os, hashlib, json, re, subprocess
 from datetime import datetime, timezone
 
-def close_blockquote_before_reply(text):
-    return subprocess.run(
-        ['bash', '-c', '. ./lib/markup.sh; close_blockquote_before_reply'],
-        input=text, text=True, capture_output=True,
-    ).stdout
+MD_QUOTE_PREFIX_RE = re.compile(r'^(?:\\?>)+')
+
+
+def quote_markers_to_blockquotes(md):
+    # The posts quote their parents email-style: a "&gt;" per level at the
+    # start of each line. Pandoc keeps them as literal text ("\>"); turn
+    # them into real gfm blockquotes. Wherever the quote depth changes
+    # (into or out of a quote, or between nesting levels), a separator
+    # line goes in between, or the lower-depth line would be pulled into
+    # the deeper quote as a lazy continuation. The separator keeps the
+    # quote levels both sides share ('>' between '>>a' and '>b'), so the
+    # outer quote stays one block. A quoted empty line ('>') separates
+    # paragraphs within its quote. The hard break ("\") ending the line
+    # before a separator goes, as GFM would show it as a literal "\".
+    def hard_break(line):
+        return (len(line) - len(line.rstrip('\\'))) % 2 == 1
+
+    items = []  # (depth, content); content None for a separator
+    for line in md.split('\n'):
+        m = MD_QUOTE_PREFIX_RE.match(line)
+        depth = m.group(0).count('>') if m else 0
+        content = line[m.end():] if m else line
+        body = content[:-1] if hard_break(content) else content
+        items.append((depth, content if body.strip() else None))
+
+    out = []  # (depth, content); content None for a separator
+
+    def separator(depth):
+        if out and out[-1][1] is not None and hard_break(out[-1][1]):
+            out[-1] = (out[-1][0], out[-1][1][:-1])
+        out.append((depth, None))
+
+    for depth, content in items:
+        if content is None:
+            separator(depth)
+            continue
+        if out and out[-1][0] != depth and (out[-1][1] is not None or out[-1][0] > depth):
+            separator(min(depth, out[-1][0]))
+        out.append((depth, content))
+    separator(0)
+    out.pop()
+
+    return '\n'.join('>' * d + (c or '') for d, c in out)
 
 
 topic_dir = sys.argv[1].rstrip('/')
@@ -90,8 +128,8 @@ LINK_RE  = re.compile(r'<A\s+HREF="((?!mailto:)[^"]+)"[^>]*>[^<]*</A>', re.IGNOR
 TITLE_BLOCK_RE = re.compile(r'^\s*<CENTER><B>(.*?)</B></CENTER>\s*<P>', re.DOTALL | re.IGNORECASE)
 CONTENT_END_RE = re.compile(r'<HR>\s*<CENTER>', re.IGNORECASE)
 
-MD_IMAGE_RE    = re.compile(r'!\[[^\]]*\]\(([^)\s]+)(?:\s+"[^"]*")?\)')
-MD_LINK_RE     = re.compile(r'(?<!\!)\[[^\]]*\]\(([^)\s]+)(?:\s+"[^"]*")?\)')
+MD_IMAGE_RE    = re.compile(r'!\[(?:[^\[\]\\]|\\[\s\S]|\[(?:[^\[\]\\]|\\[\s\S])*\])*\]\(([^)\s]+)(?:\s+"[^"]*")?\)')
+MD_LINK_RE     = re.compile(r'(?<!\!)\[(?:[^\[\]\\]|\\[\s\S]|\[(?:[^\[\]\\]|\\[\s\S])*\])*\]\(([^)\s]+)(?:\s+"[^"]*")?\)')
 MD_AUTOLINK_RE = re.compile(r'<(https?://[^>]+)>')
 
 
@@ -116,6 +154,36 @@ def extract_media_from_markdown(text):
     return images, links
 
 
+QUOTE_LINE_RE = re.compile(r'^(\s*)((?:&gt;)+)(.*)$', re.DOTALL)
+
+
+def restore_wrapped_quote_breaks(html):
+    # Some repliers' quoting tools hard-wrapped the quoted text at ~60
+    # columns and put a "&gt;" at the start of every wrapped line, but the
+    # board then turned the newlines into spaces. That leaves quote
+    # markers mid-line, right after a space ("far more &gt;knowledgable"),
+    # at 51-61 columns apart. Put the line breaks back so that each
+    # wrapped line becomes a quote line of its own.
+    #
+    # A wrapped continuation belongs to the same quote as the line it
+    # continues. It gets that line's quote depth, not the single "&gt;"
+    # written mid-line, which the tool added without looking at how
+    # deeply the line was already quoted (">>...messed >up" is all
+    # Brian S's text, so it is all depth 2).
+    #
+    # Only call this for posts whose every mid-line " &gt;" has been
+    # checked to be such a wrap marker.
+    lines = html.split('<BR>')
+    for i, line in enumerate(lines):
+        m = QUOTE_LINE_RE.match(line)
+        if not m:
+            continue
+        lead, prefix, rest = m.groups()
+        rest = re.sub(r' +&gt;', '<BR>' + prefix, rest)
+        lines[i] = lead + prefix + rest
+    return '<BR>'.join(lines)
+
+
 def pre_json_fixes(post_id, html):
     # Per-post HTML fixups applied before producing the JSON. Both
     # content.orig and content.markdown derive from the returned HTML,
@@ -126,16 +194,27 @@ def pre_json_fixes(post_id, html):
 
     if post_id == '146_3':
         html = re.sub(r'&lt;g&gt;\)', ')', html)
-        # Stray mid-line "&gt;" from the original poster's own quoting/wrap
-        # mistake (verified against the wayback-captured page.html itself,
-        # not introduced by this converter); only the ones preceded by a
-        # space are stray, the line-leading ones (right after <BR> or at the
-        # very start) are the real quote markers and must stay.
-        html = html.replace(' &gt;', ' ')
+        # Quoted text wrapped at ~60 columns whose line breaks were lost
+        # (">Is it possible ... I want &gt;to add ore ..."). Verified
+        # against the wayback-captured HTML: every mid-line " &gt;" here
+        # sits at a wrap column.
+        html = restore_wrapped_quote_breaks(html)
+    if post_id in ('171_1_1', '171_1_2', '171_1_2_1'):
+        # Same lost ~60-column quote wrapping as 146_3 ("far more
+        # &gt;knowledgable", "messed &gt;up", "graphics &gt;conversions").
+        # Dr. Jekyl's original post (171_1) has no breaks there, so the
+        # markers come from the repliers' quoting, one per wrapped line.
+        html = restore_wrapped_quote_breaks(html)
+    # The board's quoting inserted a "&gt;" at exactly character 512 of a
+    # long quoted line (at 512 and 514 once requoted), even mid-word. They
+    # are not line breaks or anything typed on purpose: the quoted
+    # originals read "scratch." and "the".
     if post_id == '146_1_2_1_1_1_1_1':
-        # Same kind of stray "&gt;" as 146_3, here glued directly onto
-        # "scratch." with no space before it.
         html = html.replace('scratch.&gt;', 'scratch.')
+    if post_id == '157_1_1':
+        html = html.replace('both th&gt;e quabarans', 'both the quabarans')
+    if post_id == '157_1_1_1':
+        html = html.replace('both t&gt;h&gt;e quabarans', 'both the quabarans')
     if post_id == '165_9':
         # Remove the last row of dashes to prevent the line before to turn
         # into a setext heading.
@@ -205,7 +284,7 @@ def html_to_markdown(html, post_id):
         '. ./converters/wardraft-forums.sh; '
         'wardraft_forums_canonicalize_inline_tags '
         '| MARKUP_CONTEXT="post $POST_ID" normalize_underline_to_bold_italic '
-        '| pandoc --from=html --to=gfm-raw_html --wrap=none'
+        '| pandoc --from=html --to=gfm-raw_html --wrap=none --lua-filter=./lib/pandoc_breaks.lua'
     )
     env = {**os.environ, 'POST_ID': post_id}
     res = subprocess.run(
@@ -220,7 +299,7 @@ def html_to_markdown(html, post_id):
     # Greedy &gt; / &lt; -> > / <. A leading > becomes a real gfm blockquote,
     # which matches the original author's intent (quoting parent posts).
     out = res.stdout.replace('&gt;', '>').replace('&lt;', '<')
-    out = close_blockquote_before_reply(out)
+    out = quote_markers_to_blockquotes(out)
     return out.strip()
 
 
