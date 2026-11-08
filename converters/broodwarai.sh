@@ -1223,23 +1223,25 @@ run_convert_mode() {
     return
   fi
 
-  for board_dir in "$OUTPUT_DIR"/*/; do
-    [ -d "$board_dir" ] || continue
-    bname="$(basename "$board_dir")"
-    case "$bname" in
-      [0-9]*\ -\ *) ;;
-      *) continue ;;
-    esac
-
-    for topic_dir in "$board_dir"*/; do
-      [ -d "$topic_dir" ] || continue
-      name="$(basename "$topic_dir")"
-      tid="${name%% - *}"
-      case "$tid" in
-        ""|*[!0-9]*) continue ;;
+  convert_topic_dirs < <(
+    for board_dir in "$OUTPUT_DIR"/*/; do
+      [ -d "$board_dir" ] || continue
+      bname="$(basename "$board_dir")"
+      case "$bname" in
+        [0-9]*\ -\ *) ;;
+        *) continue ;;
       esac
 
-      convert_topic_dir "$topic_dir" "$bname/$name" || continue
+      for topic_dir in "$board_dir"*/; do
+        [ -d "$topic_dir" ] || continue
+        name="$(basename "$topic_dir")"
+        tid="${name%% - *}"
+        case "$tid" in
+          ""|*[!0-9]*) continue ;;
+        esac
+
+        printf '%s\0' "$topic_dir"
+      done
     done
-  done
+  )
 }
