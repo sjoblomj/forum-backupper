@@ -151,7 +151,7 @@ case "$MODE" in
 
       worklist_init
       run_wayback_sync_mode
-      trap 'worklist_cleanup' EXIT
+      trap 'parallel_jobs_stop; worklist_cleanup' EXIT
       run_convert_mode
       worklist_for_each_page_dir validate_and_queue_assets_page_dir || true
       sync_assets_worklist

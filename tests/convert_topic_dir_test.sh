@@ -33,6 +33,23 @@ topic_to_json() {
       printf '{"thread_id": "1", "posts": [{"po'
       return 1
     ;;
+    together)
+      # Succeeds only if the peer topic is being converted at the same time.
+      case "$1" in
+        *broken*) return 1 ;;
+        *-a) peer="${1%-a}-b" ;;
+        *)   peer="${1%-b}-a" ;;
+      esac
+      : > "$1/started"
+      for _ in {1..100}; do
+        if [ -e "$peer/started" ]; then
+          printf '{"thread_id": "1", "posts": [{"post": {"id": "7"}}]}\n'
+          return 0
+        fi
+        sleep 0.05
+      done
+      return 1
+    ;;
   esac
 }
 
@@ -114,5 +131,24 @@ convert_topic_dir "$dir/" "topic 5" > /dev/null 2>&1
 [ -f "$dir/page.json" ]
 [ -f "$dir/.metadata" ]
 [ "$(queued_dirs)" = "$dir" ]
+
+printf 'test-case: topics run in parallel and a failed one does not stop the rest\n'
+STUB_MODE="together"
+export FORUM_JOBS=2
+OUTPUT_DIR="$tmp_dir"
+: > "$WORKLIST_FILE"
+dir_a="$(make_topic_dir par-a)"
+dir_b="$(make_topic_dir par-b)"
+dir_broken="$(make_topic_dir par-broken)"
+dir_last="$(make_topic_dir par-last-a)"
+mkdir "$tmp_dir/par-last-b"
+: > "$tmp_dir/par-last-b/started"
+convert_topic_dirs < <(printf '%s\0' "$dir_a" "$dir_b" "$dir_broken" "$dir_last") > "$tmp_dir/out.txt" 2>&1
+jq -e '.posts | length == 1' "$dir_a/page.json" > /dev/null
+jq -e '.posts | length == 1' "$dir_b/page.json" > /dev/null
+jq -e '.posts | length == 1' "$dir_last/page.json" > /dev/null
+grep -Fxq SENTINEL "$dir_broken/page.json"
+grep -Fxq 'Converting par-a' "$tmp_dir/out.txt"
+[ "$(queued_dirs | wc -l)" -eq 3 ]
 
 echo "convert_topic_dir_test: ok"

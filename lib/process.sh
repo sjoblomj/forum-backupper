@@ -53,12 +53,21 @@ process_page_dir() {
 # JSON-report-target handler for standard (page.html-based) adapters that
 # use thread_to_json. Called by run_convert_mode when TARGET_JSON is set.
 convert_pages_from_json_target() {
-  local _jt_dir
-  while IFS= read -r _jt_dir; do
-    [ -n "$_jt_dir" ] || continue
-    _jt_dir="$(dirname "$_jt_dir")"
+  local list_file
+  list_file="$(mktemp -p "${PANDOC_POOL_DIR:-${TMPDIR:-/tmp}}")"
+  json_target_dirs > "$list_file"
+  parallel_for_each convert_page_dir "$list_file" stop
+  rm -f "$list_file"
+}
+
+# Prints the directory of each file in the TARGET_JSON report, NUL-separated.
+json_target_dirs() {
+  local _jt_path _jt_dir
+  while IFS= read -r _jt_path; do
+    [ -n "$_jt_path" ] || continue
+    _jt_dir="$(dirname "$_jt_path")"
     [ -d "$_jt_dir" ] || { echo "Directory not found: $_jt_dir" >&2; continue; }
-    convert_page_dir "$_jt_dir"
+    printf '%s\0' "$_jt_dir"
   done < <(jq -r '.[].file' "$TARGET_JSON" | sort -u)
 }
 
@@ -101,18 +110,29 @@ convert_topic_dir() {
   worklist_add_page_dir "$topic_dir"
 }
 
+# One parallel_for_each job of convert_topic_dirs.
+convert_topic_dir_job() {
+  local topic_dir="${1%/}"
+  convert_topic_dir "$topic_dir" "${topic_dir#"$OUTPUT_DIR"/}"
+}
+
+# Converts the NUL-separated topic dirs on stdin in parallel jobs. A topic that
+# fails is skipped, and the others are still converted. Feed this with `< <(...)`
+# and not a pipe: in a pipe's subshell, parallel_jobs_stop could not reach the jobs.
+convert_topic_dirs() {
+  local list_file
+  list_file="$(mktemp -p "${PANDOC_POOL_DIR:-${TMPDIR:-/tmp}}")"
+  cat > "$list_file"
+  parallel_for_each convert_topic_dir_job "$list_file" continue || true
+  rm -f "$list_file"
+}
+
 # Shared JSON-report-target handler for adapters that use topic_to_json
 # rather than thread_to_json. Reads unique page.json paths from TARGET_JSON
 # and converts each containing directory. Adapter run_convert_mode
 # overrides call this and return immediately afterwards.
 convert_topics_from_json_target() {
-  local _jt_path _jt_dir
-  while IFS= read -r _jt_path; do
-    [ -n "$_jt_path" ] || continue
-    _jt_dir="$(dirname "$_jt_path")"
-    [ -d "$_jt_dir" ] || { echo "Directory not found: $_jt_dir" >&2; continue; }
-    convert_topic_dir "$_jt_dir" "$(basename "$_jt_dir")" || continue
-  done < <(jq -r '.[].file' "$TARGET_JSON" | sort -u)
+  convert_topic_dirs < <(json_target_dirs)
 }
 
 # Shared run_convert_mode body for topic_to_json adapters whose topic dirs
@@ -120,9 +140,9 @@ convert_topics_from_json_target() {
 # in BOARDS. Adapters with that layout delegate their run_convert_mode
 # override here; those that spread topics over several board dirs (see
 # converters/broodwarai.sh) walk the tree themselves and call
-# convert_topic_dir directly.
+# convert_topic_dirs directly.
 run_convert_mode_single_board_topics() {
-  local board_id board_name board_dir topic_dir name tid
+  local board_id board_name board_dir
 
   : "${OUTPUT_DIR:?OUTPUT_DIR is required}"
   [ -d "$OUTPUT_DIR" ] || { echo "Output dir not found: $OUTPUT_DIR" >&2; exit 1; }
@@ -139,16 +159,18 @@ run_convert_mode_single_board_topics() {
   board_dir="$OUTPUT_DIR/${board_id} - ${board_name}"
   [ -d "$board_dir" ] || { echo "Board dir not found: $board_dir" >&2; exit 1; }
 
-  for topic_dir in "$board_dir"/*/; do
-    [ -d "$topic_dir" ] || continue
-    name="$(basename "$topic_dir")"
-    tid="${name%% - *}"
-    case "$tid" in
-      ""|*[!0-9]*) continue ;;
-    esac
+  convert_topic_dirs < <(
+    for topic_dir in "$board_dir"/*/; do
+      [ -d "$topic_dir" ] || continue
+      name="$(basename "$topic_dir")"
+      tid="${name%% - *}"
+      case "$tid" in
+        ""|*[!0-9]*) continue ;;
+      esac
 
-    convert_topic_dir "$topic_dir" "topic $tid" || continue
-  done
+      printf '%s\0' "$topic_dir"
+    done
+  )
 }
 
 run_convert_mode() {
