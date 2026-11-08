@@ -756,7 +756,23 @@ broodwarai_post_markdown_fixes() {
   broodwarai_finalize_sentinel_fences \
     | sed -E \
         -e 's#<(https?://[^>[:space:]]+)>#[\1](\1)#g' \
-        -e 's#<([A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]+)>#[\1](mailto:\1)#g'
+        -e 's#<([A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]+)>#[\1](mailto:\1)#g' \
+    | broodwarai_post_specific_markdown_fixes "$post_id"
+}
+
+# Per-post Markdown fixups applied after pandoc, for changes that depend
+# on text generated earlier in the pipeline. Rewrites that alter the
+# text need a matching arm in validators/broodwarai.sh.
+broodwarai_post_specific_markdown_fixes() {
+  local post_id="$1"
+  case "$post_id" in
+    67)
+      # The "Spoiler:" label comes from broodwarai_convert_spoilers, so
+      # it can only be merged with the preceding line from here.
+      perl -0pe 's/Click Here for more details:\n\n\*\*Spoiler:\*\*/**More details:**/'
+    ;;
+    *)  cat ;;
+  esac
 }
 
 topic_to_json() {
@@ -1137,7 +1153,33 @@ def parse_page(html, page_no, snapshot_ts):
     return out
 
 
+# The topic dir name went through sanitize_filepath, which is lossy ("?"
+# becomes "_", and so on), so the real title has to come from the HTML.
+def page_title(page_html):
+    m = re.search(r'<title>\s*([^<]+?)\s*</title>', page_html, re.IGNORECASE)
+    if not m:
+        return None
+    title = re.sub(r'\s+-\s+BroodWarAi\.com(?:\s+-\s+Page\s+\d+)?\s*$', '',
+                   m.group(1), flags=re.IGNORECASE).strip()
+    return html_unescape(title) or None
+
+
+# Pages declare iso-8859-1, but the Wayback captures are a mix: most are
+# plain UTF-8 and older ones still hold raw Windows-1252 bytes (0x92 for
+# a curly apostrophe, and so on). No capture mixes the two, so decoding
+# is decided per file.
+def read_snapshot(path):
+    try:
+        with open(path, encoding='utf-8') as fh:
+            return fh.read()
+    except UnicodeDecodeError:
+        with open(path, encoding='cp1252', errors='replace') as fh:
+            return fh.read()
+
+
 posts = []
+title = None
+title_ts = ''
 for entry in sorted(os.listdir(topic_dir),
                     key=lambda s: int(s) if s.isdigit() else -1):
     p = os.path.join(topic_dir, entry)
@@ -1147,10 +1189,17 @@ for entry in sorted(os.listdir(topic_dir),
     if not snaps:
         continue
     chosen = snaps[-1]
-    with open(os.path.join(p, chosen), encoding='utf-8', errors='replace') as fh:
-        posts.extend(parse_page(fh.read(), int(entry), chosen[:-5]))
+    page_html = read_snapshot(os.path.join(p, chosen))
+    page_posts = parse_page(page_html, int(entry), chosen[:-5])
+    posts.extend(page_posts)
+    # Threads get renamed, so use the newest snapshot's title. Only trust
+    # a snapshot that had posts; error pages carry a generic title.
+    if page_posts and chosen > title_ts:
+        new_title = page_title(page_html)
+        if new_title:
+            title, title_ts = new_title, chosen
 
-json.dump({'thread_id': topic_id, 'title': dir_title or None, 'posts': posts},
+json.dump({'thread_id': topic_id, 'title': title or dir_title or None, 'posts': posts},
           sys.stdout, indent=2, ensure_ascii=False)
 sys.stdout.write('\n')
 PY

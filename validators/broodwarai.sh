@@ -42,6 +42,11 @@ validator_prepare_html_for_post() {
       validator_prepare_html_for_post_default "$post_id" \
         | sed -e 's|&lt;&lt;UPDATED for 1.16.1 now&gt;&gt;|[[UPDATED for 1.16.1 now]]|'
     ;;
+    67)
+      # Mirrors the converter's per-post relabelling of the spoiler.
+      validator_prepare_html_for_post_default "$post_id" \
+        | perl -0pe 's{Click Here for more details:\s*<p><b>Spoiler:</b></p>}{<p><b>More details:</b></p>}'
+    ;;
     *)  validator_prepare_html_for_post_default "$post_id" ;;
   esac
 }
