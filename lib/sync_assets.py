@@ -26,12 +26,17 @@ log next to the given one, which can be retried in turn.
 Downloads go to OUTPUT_DIR/.asset-staging and are moved into place only once
 complete and checked, so an interrupted run never leaves a partial file where
 an asset belongs.
+
+Every URL the pages use whose file is on disk is listed in
+OUTPUT_DIR/assets-manifest.jsonl (see Manifest), once per spelling.
+--backfill-manifest only does that listing, without downloading.
 """
 import argparse
 import collections
 import datetime
 import errno
 import functools
+import hashlib
 import fcntl
 import heapq
 import http.client
@@ -187,6 +192,75 @@ class FailureLog:
                     "filename_disk": target, "http_status": http_status, "issue": issue,
                 }, f, ensure_ascii=False)
                 f.write("\n")
+
+
+# --- Manifest -----------------------------------------------------------------
+
+MANIFEST_NAME = "assets-manifest.jsonl"
+
+
+def file_digest(path):
+    """Returns (size, sha256 hex) of a file."""
+    h = hashlib.sha256()
+    size = 0
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(CHUNK), b""):
+            h.update(chunk)
+            size += len(chunk)
+    return size, h.hexdigest()
+
+
+class Manifest:
+    """OUTPUT_DIR/assets-manifest.jsonl: one JSON object per line linking a
+    URL that posts use to the file on disk that holds it. Each (url, path)
+    pair is listed once; a file that several spellings of a URL lead to
+    (http://example.com/a.gif and http://www.example.com/a.gif, say) has a
+    line for each. Lines are only ever appended, across runs. `source` is
+    where the bytes came from (the Wayback snapshot for archived assets), or
+    null when the file was already on disk and that is not known. `path` is
+    relative to OUTPUT_DIR."""
+
+    def __init__(self, output_dir):
+        self.output_dir = output_dir
+        self.path = os.path.join(output_dir, MANIFEST_NAME)
+        self.lock = threading.Lock()
+        self.added = 0
+        self.known = set()  # (url, path)
+        try:
+            with open(self.path, encoding="utf-8", errors="surrogateescape") as f:
+                for line in f:
+                    try:
+                        entry = json.loads(line)
+                        self.known.add((entry["url"], entry["path"]))
+                    except (ValueError, KeyError, TypeError):
+                        continue  # e.g. a line cut short by a crash
+        except FileNotFoundError:
+            pass
+
+    def relpath(self, target):
+        return os.path.relpath(target, self.output_dir)
+
+    def has(self, url, target):
+        with self.lock:
+            return (url, self.relpath(target)) in self.known
+
+    def add(self, url, source, target, page_json, post_id, size, sha256):
+        """Lists url for target, unless it already is."""
+        key = (url, self.relpath(target))
+        entry = {
+            "timestamp": datetime.datetime.now().astimezone().isoformat(timespec="seconds"),
+            "url": url, "source": source, "path": self.relpath(target),
+            "page_json": self.relpath(page_json) if page_json else "", "post_id": post_id,
+            "size": size, "sha256": sha256,
+        }
+        line = json.dumps(entry, ensure_ascii=False) + "\n"
+        with self.lock:
+            if key in self.known:
+                return
+            with open(self.path, "a", encoding="utf-8", errors="surrogateescape") as f:
+                f.write(line)
+            self.known.add(key)
+            self.added += 1
 
 
 # --- Staging and storing ------------------------------------------------------
@@ -378,6 +452,8 @@ class Job:
         self.attempts = 0
         self.state = "pending"
         self.stored = None
+        self.source = None  # the URL the stored bytes came from
+        self.digest = None  # (size, sha256) of the stored bytes
         self.failure = None  # (http_status, issue)
         self.live_failure = None  # (http_status, issue) when falling back to Wayback
         self.lock = threading.Lock()
@@ -480,8 +556,9 @@ class Syncer:
     """With wayback_fallback, an asset that cannot be had from its live URL is
     then looked for in the Wayback Machine (--retry-log)."""
 
-    def __init__(self, settings, hooks, dry_run, log=None, wayback_fallback=False):
+    def __init__(self, settings, hooks, dry_run, log=None, wayback_fallback=False, record_only=False):
         self.s = settings
+        self.record_only = record_only  # only list what is on disk (--backfill-manifest)
         self.hooks = hooks
         self.dry_run = dry_run
         self.wayback_fallback = wayback_fallback
@@ -490,8 +567,16 @@ class Syncer:
         self.scheduler = Scheduler(self.stop)
         self.log = log or FailureLog(settings.adapter)
         self.staging = None if dry_run else Staging(settings.output_dir)
+        self.manifest = None if dry_run else Manifest(settings.output_dir)
         self.jobs = {}  # (url, wayback, expects_image) -> Job
         self.claimed = set()  # targets some job will write
+        # Other URLs that lead to a claimed target, to list in the manifest
+        # once the file is stored. listing_lock makes storing a file and
+        # listing it one step, so a URL is never listed with a null source
+        # just before its own download would list it.
+        self.aliases = collections.defaultdict(list)  # target -> [(url, page_json, post_id)]
+        self.stored_here = {}  # target -> (source, (size, sha256)) of files this run stored
+        self.listing_lock = threading.Lock()
         self.host_failures = collections.Counter()
         self.dead_hosts = {}
         self.dead_lock = threading.Lock()
@@ -571,13 +656,28 @@ class Syncer:
                 return
             self.count("references")
             target = self.target_of(json_file, row)
-            if target in self.claimed or os.path.isfile(target):
-                continue
-            self.claimed.add(target)
             post_id, url, expects_image = row[0], row[2], row[7]
             resolved = assets.resolve_url(url, self.s.base_url)
+            self.list_url(resolved, target, json_file, post_id)
+            if target in self.claimed or os.path.isfile(target) or self.record_only:
+                continue
+            self.claimed.add(target)
             wayback = self.hooks.use_wayback(resolved)
             self.add_target(resolved, wayback, expects_image, target, json_file, post_id)
+
+    def list_url(self, url, target, json_file, post_id):
+        """Lists url for target in the manifest: now if the file is on disk,
+        or once this run has stored it if a job is to."""
+        if self.manifest is None or self.manifest.has(url, target):
+            return
+        with self.listing_lock:
+            if target in self.stored_here:
+                origin, digest = self.stored_here[target]
+                self.manifest.add(url, origin, target, json_file, post_id, *digest)
+            elif os.path.isfile(target):
+                self.manifest.add(url, None, target, json_file, post_id, *file_digest(target))
+            elif target in self.claimed:
+                self.aliases[target].append((url, json_file, post_id))
 
     def add_target(self, url, wayback, expects_image, target, json_file, post_id):
         self.count("missing")
@@ -618,6 +718,7 @@ class Syncer:
             if self.stop.is_set():
                 return
             url, target = entry["url"], entry["filename_disk"]
+            self.list_url(url, target, entry.get("page_json", ""), entry.get("post_id", ""))
             if target in self.claimed:
                 continue
             self.claimed.add(target)
@@ -706,7 +807,7 @@ class Syncer:
                 if problem:
                     return self.give_up_direct(job, str(response.status), problem,
                                                "asset at %s: %s" % (job.url, problem), YELLOW, self.s.delay)
-                self.succeed(job, body)
+                self.succeed(job, body, job.url)
                 return self.s.delay, False
             if transient(response) and not dead and job.attempts <= self.s.retries:
                 pause = self.retry_pause(response)
@@ -786,8 +887,8 @@ class Syncer:
 
             bad_body = None
             for timestamp in sorted(captures, reverse=True)[:self.s.wayback_snapshots]:
-                response = self.wayback_request(
-                    "%s/web/%sid_/%s" % (self.s.wayback_base, timestamp, job.url), body)
+                snapshot = "%s/web/%sid_/%s" % (self.s.wayback_base, timestamp, job.url)
+                response = self.wayback_request(snapshot, body)
                 if response.error:
                     continue
                 bad_body = self.body_problem(job, body)
@@ -799,7 +900,7 @@ class Syncer:
                          % (job.url, len(digests)))
                     for target, json_file, post_id in job.targets:
                         self.log.add(json_file, post_id, job.url, target, "200", issue)
-                self.succeed(job, body)
+                self.succeed(job, body, snapshot)
                 return 0.0
             if bad_body:
                 self.fail(job, "200", bad_body, "wayback asset at %s: %s" % (job.url, bad_body), YELLOW)
@@ -825,8 +926,10 @@ class Syncer:
 
     # --- Outcomes ---
 
-    def succeed(self, job, body):
+    def succeed(self, job, body, source):
         with job.lock:
+            job.source = source
+            job.digest = file_digest(body)
             targets = list(job.targets)
             stored = self.store(body, targets, job, keep_source=False)
             job.stored = stored
@@ -841,9 +944,18 @@ class Syncer:
         stored = None
         for number, (target, json_file, post_id) in enumerate(targets, 1):
             try:
-                if not os.path.isfile(target):
-                    self.staging.install(source, target, keep_source or number < len(targets))
-                    say("%sDownloaded %s%s" % (GREEN, target, RESET))
+                with self.listing_lock:
+                    if os.path.isfile(target):
+                        # Put there by someone else: its bytes may not be ours.
+                        origin, digest = None, file_digest(target)
+                    else:
+                        self.staging.install(source, target, keep_source or number < len(targets))
+                        say("%sDownloaded %s%s" % (GREEN, target, RESET))
+                        origin, digest = job.source, job.digest
+                        self.stored_here[target] = (origin, digest)
+                    self.manifest.add(job.url, origin, target, json_file, post_id, *digest)
+                    for url, alias_json, alias_post in self.aliases.pop(target, []):
+                        self.manifest.add(url, origin, target, alias_json, alias_post, *digest)
                 stored = stored or target
                 self.count("stored")
             except OSError as e:
@@ -903,6 +1015,8 @@ class Syncer:
                     next_status = time.monotonic() + STATUS_INTERVAL
         reader.join()
         say(self.status_line())
+        if self.manifest.added:
+            say("Listed %d new URL(s) in %s" % (self.manifest.added, self.manifest.path))
         if self.log.path:
             say("Assets that could not be downloaded are listed in %s" % self.log.path)
 
@@ -996,11 +1110,15 @@ def parse_args():
     parser.add_argument("--retry-log", metavar="FILE",
                         help="retry the assets in a failure log of an earlier run, "
                              "on their live URL and then in the Wayback Machine")
+    parser.add_argument("--backfill-manifest", action="store_true",
+                        help="add the assets already on disk to %s, without downloading" % MANIFEST_NAME)
     parser.add_argument("--dry-run", action="store_true",
                         help="only list the assets that would be downloaded")
     args = parser.parse_args()
     if args.page_dirs_from and args.retry_log:
         parser.error("--page-dirs-from and --retry-log cannot be used together")
+    if args.backfill_manifest and (args.retry_log or args.dry_run):
+        parser.error("--backfill-manifest cannot be used with --retry-log or --dry-run")
     return args
 
 
@@ -1028,6 +1146,8 @@ def main():
                 return 1
             say("Found %d page.json files" % len(page_jsons))
 
+        if args.backfill_manifest:
+            return backfill_manifest(settings, hooks, page_jsons)
         syncer = Syncer(settings, hooks, args.dry_run)
         syncer.total_pages = len(page_jsons)
         if not run_syncer(syncer, syncer.read_all, page_jsons):
@@ -1050,6 +1170,21 @@ def run_syncer(syncer, read, *args):
     finally:
         if syncer.staging:
             syncer.staging.cleanup()
+
+
+def backfill_manifest(settings, hooks, page_jsons):
+    """Lists every URL that page.json files use whose file is on disk but
+    which is not in the manifest yet, with a null source: where the file
+    came from is not known. Downloads nothing. (A normal run does this too,
+    as it reads the pages.) Holds the staging lock, so it does not run
+    alongside a --sync-assets run of the same OUTPUT_DIR."""
+    syncer = Syncer(settings, hooks, dry_run=False, record_only=True)
+    try:
+        syncer.read_all(page_jsons)
+    finally:
+        syncer.staging.cleanup()
+    say("Added %d URL(s) to %s" % (syncer.manifest.added, syncer.manifest.path))
+    return 1 if syncer.bad_pages else 0
 
 
 def retry(settings, hooks, args):

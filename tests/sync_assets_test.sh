@@ -375,6 +375,71 @@ EOF
   rm -f "$(printf '%s' "$output" | sed -n 's/^Assets that could not be downloaded are listed in //p')"
 )
 
+# --- assets-manifest.jsonl links each URL to the files stored ---------------
+(
+  # One download stored at five places gives five lines with the same hash.
+  out="$tmp_dir/dedup"
+  manifest="$out/assets-manifest.jsonl"
+  [ "$(wc -l < "$manifest")" -eq 5 ]
+  [ "$(jq -r '.sha256' "$manifest" | sort -u | wc -l)" -eq 1 ]
+  [ "$(jq -r '.sha256' "$manifest" | head -1)" = "$(sha256sum "$(find "$out" -name '*-shared.png' | head -1)" | cut -d' ' -f1)" ]
+  jq -e --arg u "$BASE_URL/shared.png" 'select(.url != $u or .source != $u or .post_id != "1")' "$manifest" >/dev/null && exit 1
+  while IFS= read -r path; do
+    [ -f "$out/$path" ]
+    case "$path" in /*) exit 1 ;; esac
+  done < <(jq -r '.path' "$manifest")
+  [ "$(jq -r '.page_json' "$manifest" | sort | head -1)" = "1/page.json" ]
+
+  # A second run stores nothing, so it adds nothing.
+  ./run.sh --sync-assets "$(write_conf "$out" staredit)" >/dev/null 2>&1
+  [ "$(wc -l < "$manifest")" -eq 5 ]
+
+  # Backfill adds what is on disk but not listed, with no known source,
+  # and adds nothing when run again.
+  rm "$manifest"
+  ./run.sh --sync-assets --backfill-manifest "$(write_conf "$out" staredit)" >/dev/null
+  [ "$(wc -l < "$manifest")" -eq 5 ]
+  [ "$(jq -r '.source' "$manifest" | sort -u)" = "null" ]
+  ./run.sh --sync-assets --backfill-manifest "$(write_conf "$out" staredit)" >/dev/null
+  [ "$(wc -l < "$manifest")" -eq 5 ]
+  if ./run.sh --sync-assets --backfill-manifest --dry-run "$(write_conf "$out" staredit)" 2>/dev/null; then exit 1; fi
+
+  # Every spelling that leads to a file is listed for it. The first one
+  # here is downloaded; the second shares its target, so is not fetched.
+  out="$tmp_dir/spellings"
+  smiley=skins/global_images/smilies/smile.gif
+  write_images_page "$out/a" "/$smiley" "http://www.staredit.net/$smiley"
+  : > "$requests"
+  ./run.sh --sync-assets "$(write_conf "$out" staredit)" >/dev/null 2>&1
+  [ "$(requests_for "/$smiley")" -eq 1 ]
+  manifest="$out/assets-manifest.jsonl"
+  [ "$(jq -r '.path' "$manifest" | sort -u)" = "assets/smileys/smile.gif" ]
+  [ "$(jq -r '.url' "$manifest" | sort | tr '\n' ' ')" = "$BASE_URL/$smiley http://www.staredit.net/$smiley " ]
+  [ "$(jq -r '.source' "$manifest" | sort -u)" = "$BASE_URL/$smiley" ]
+
+  # A spelling first seen once the file is on disk is listed on the next
+  # run, which fetches nothing; so is one only backfill sees.
+  write_images_page "$out/a" "/$smiley" "http://www.staredit.net/$smiley" "https://staredit.net/$smiley"
+  : > "$requests"
+  ./run.sh --sync-assets "$(write_conf "$out" staredit)" >/dev/null 2>&1
+  [ ! -s "$requests" ]
+  [ "$(wc -l < "$manifest")" -eq 3 ]
+  [ "$(jq -r --arg u "https://staredit.net/$smiley" 'select(.url == $u) | .source' "$manifest")" = "null" ]
+  write_images_page "$out/a" "https://www.staredit.net/$smiley"
+  ./run.sh --sync-assets --backfill-manifest "$(write_conf "$out" staredit)" >/dev/null
+  [ "$(wc -l < "$manifest")" -eq 4 ]
+  [ "$(jq -r '.sha256' "$manifest" | sort -u | wc -l)" -eq 1 ]
+
+  # Failed downloads are not listed.
+  out="$tmp_dir/retry"
+  [ "$(jq -r '.url' "$out/assets-manifest.jsonl")" = "$BASE_URL/flaky.png" ]
+
+  # A Wayback download names the snapshot it came from.
+  out="$tmp_dir/wayback"
+  [ "$(jq -r '.source' "$out/assets-manifest.jsonl")" = "$BASE_URL/web/20010101000000id_/http://broodwarai.com/forums/old.png" ]
+  [ "$(jq -r '.url' "$out/assets-manifest.jsonl")" = "http://broodwarai.com/forums/old.png" ]
+)
+
 # --- An interrupted download leaves nothing behind --------------------------
 (
   out="$tmp_dir/interrupt"

@@ -9,16 +9,21 @@ CONF=""
 TARGET=""
 TARGET_JSON=""
 DRY_RUN=false
+BACKFILL_MANIFEST=false
 
 usage() {
-  echo "Usage: $0 [--sync|--convert|--validate|--sync-assets|--reset-failed] [--verbose] [--json] [--dry-run] [--target <path>] <config-file>"
+  echo "Usage: $0 [--sync|--convert|--validate|--sync-assets|--reset-failed] [--verbose] [--json] [--dry-run] [--backfill-manifest] [--target <path>] <config-file>"
   echo
   echo "Options:"
   echo "  -h, --help        Show this help message and exit"
   echo "  --sync            Sync/download the forum (default mode)"
   echo "  --convert         Convert existing page.html files into page.json"
   echo "  --validate        Validates that page.json is correct"
-  echo "  --sync-assets     Download missing assets referenced by page.json"
+  echo "  --sync-assets     Download missing assets referenced by page.json. Each"
+  echo "                    file stored is recorded in OUTPUT_DIR/assets-manifest.jsonl"
+  echo "                    (one JSON object per line: url, source, path, ...)"
+  echo "  --backfill-manifest  With --sync-assets: download nothing, only add the"
+  echo "                    assets already on disk to assets-manifest.jsonl"
   echo "  --reset-failed    Find stored pages that are empty or error pages, and"
   echo "                    make the next --sync download them again"
   echo "  --dry-run         Only list what --reset-failed would reset, or what"
@@ -50,6 +55,7 @@ while [ "$#" -gt 0 ]; do
     --sync-assets) MODE="sync-assets" ;;
     --reset-failed) MODE="reset-failed" ;;
     --dry-run) DRY_RUN=true ;;
+    --backfill-manifest) BACKFILL_MANIFEST=true ;;
     --verbose) VERBOSE=true ;;
     --json) JSON_OUTPUT=true ;;
     --target)
@@ -101,6 +107,11 @@ fi
 
 if [ "$MODE" = "sync-assets" ] && [ -n "$TARGET$TARGET_JSON" ] && [ ! -f "$TARGET" ]; then
   echo "--target with --sync-assets must be a failure log (log/assets-*.log)" >&2
+  exit 1
+fi
+
+if $BACKFILL_MANIFEST && { [ "$MODE" != "sync-assets" ] || [ -n "$TARGET$TARGET_JSON" ] || $DRY_RUN; }; then
+  echo "--backfill-manifest is only supported with --sync-assets, without --target or --dry-run" >&2
   exit 1
 fi
 
@@ -226,6 +237,7 @@ case "$MODE" in
   sync-assets)
     _args=()
     $DRY_RUN && _args+=(--dry-run)
+    $BACKFILL_MANIFEST && _args+=(--backfill-manifest)
     [ -n "$TARGET" ] && _args+=(--retry-log "$TARGET")
     run_sync_assets_mode "${_args[@]}"
   ;;
